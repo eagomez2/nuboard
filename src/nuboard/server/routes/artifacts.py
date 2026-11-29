@@ -20,6 +20,7 @@ from starlette.routing import BaseRoute, Route
 from ... import _fs
 from ..._meta import NAME
 from ...artifacts import (
+    _VERSION_FILE_RE,
     UNLINKED,
     Artifact,
     add_artifact,
@@ -385,7 +386,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         Returns `resolved` (the absolute path), `exists`, `kind` (`file` or
         `folder`), `files` and `size` (`partial` when the count stopped at
-        200,000 files or 3 seconds), or `error`.
+        200,000 files or 3 seconds), or `error`. A folder that holds artifact
+        versions (a project folder, say) gets the `error` adding it would
+        give, so the form says so before the review.
         """
         body = await edit_body(request)
 
@@ -418,6 +421,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 }
 
             files = size = 0
+            nested: str | None = None
             todo = [target]
             deadline = time.monotonic() + 3
 
@@ -438,15 +442,28 @@ def routes(ctx: Context) -> list[BaseRoute]:
                             elif e.is_file():
                                 files += 1
                                 size += e.stat().st_size
+
+                                if nested is None and _VERSION_FILE_RE.search(
+                                    Path(e.path).relative_to(target).as_posix()
+                                ):
+                                    nested = str(Path(e.path).parent)
                 except OSError:
                     continue
 
-            return {
+            out: dict[str, Any] = {
                 "kind": "folder",
                 "files": files,
                 "size": size,
                 "partial": False,
             }
+
+            if nested is not None:
+                out["error"] = (
+                    f"{target} contains artifact versions ({nested}): pick "
+                    "a folder without one"
+                )
+
+            return out
 
         out: dict[str, Any] = {
             "resolved": str(target),

@@ -1441,6 +1441,10 @@ def test_artifacts_are_added_unlinked_and_restored_only_when_allowed(tmp_path):
             and check["files"] == 1
         )
         assert check["resolved"] == str(data.resolve())
+        assert "error" not in check
+        # a folder holding artifact versions is refused before the review
+        nested = c.post("/api/artifacts/check", json={"path": "datasets"})
+        assert "contains artifact versions" in nested.json()["error"]
         assert (
             "is not set"
             in c.post(

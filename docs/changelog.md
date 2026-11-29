@@ -22,6 +22,9 @@ at 79 columns, and two fixes from an audit. No new dependencies; run folders,
   complete step no longer shows on that step's row (it is offered as the
   nearest checkpoint instead), and checkpoint manifests are only read from
   inside the served folder.
+- **New artifact version from a folder:** a folder that holds artifact
+  versions of its own (a project folder, say) is now refused as soon as its
+  path is typed, instead of after **Review**.
 - **PEP 8 at 79 columns.** Ruff now checks lines of 79 characters and the
   pep8-naming rules, and every Python file was reformatted to fit: long
   comments and docstrings rewrapped, docstring summaries kept to one line.

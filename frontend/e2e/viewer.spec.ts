@@ -482,7 +482,8 @@ test('a shared dataset is a reference used from other projects', async ({ page }
 });
 
 test('charts can use another scalar as the x axis', async ({ page }) => {
-  await page.goto('/#/charts?project=llm-pretrain');
+  // on train/loss: Charts opens on a scalar of the newest run, an eval that logs no train/tokens
+  await page.goto('/#/charts?project=llm-pretrain&metric=train%2Floss');
   const axis = page.getByRole('group', { name: 'X axis' });
   await axis.getByRole('button', { name: /^X axis scalar/ }).click();
   await page.getByLabel('Filter the scalar list').fill('tokens');
@@ -733,7 +734,8 @@ test('chart legend: solo a series, then All and None', async ({ page }) => {
 });
 
 test('charts list only the alerts of runs switched on in the legend', async ({ page }) => {
-  await page.goto('/#/charts?project=llm-pretrain');
+  // on train/loss: the newest run (an eval) logs only eval scalars, so Charts opens on one of those
+  await page.goto('/#/charts?project=llm-pretrain&metric=train%2Floss');
   const strip = page.getByLabel('Health alerts');
   await expect(strip.locator('.alert').filter({ hasText: 'lr3e-3-s2' }).first()).toBeVisible();
   const shown = await strip.locator('.alert').count();
@@ -2020,7 +2022,11 @@ test('an artifact version is added from a path, unlinked and restored', async ({
   await form.getByLabel('Path', { exact: true }).fill('does/not/exist');
   await expect(form.getByText(/Nothing exists at/)).toBeVisible();
   await expect(form.getByRole('button', { name: 'Review' })).toBeDisabled();
+  // a project folder holds artifact versions of its own: refused before the review
   await form.getByLabel('Path', { exact: true }).fill('vit-ablations');
+  await expect(form.getByText(/contains artifact versions/)).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Review' })).toBeDisabled();
+  await form.getByLabel('Path', { exact: true }).fill('ppo-atari');
   await expect(form.getByText(/Folder · [\d,]+ files/)).toBeVisible();
   await form.getByRole('button', { name: 'Add metadata' }).click();
   await form.getByLabel('Key 1', { exact: true }).fill('note');
