@@ -199,7 +199,8 @@ class Guard:
                 if _eq(query["token"], self.token):
                     query.pop("token")
                     rest = urlencode(query)
-                    location = scope["path"] + (f"?{rest}" if rest else "")
+                    location = _local_path(scope["path"])
+                    location += f"?{rest}" if rest else ""
                     await self._redirect(
                         send, location, _https(scope, headers)
                     )
@@ -247,14 +248,7 @@ class Guard:
                 break
 
         form = dict(parse_qsl(body.decode("utf-8", "replace")))
-        target = form.get("next") or "/"
-
-        if (
-            not target.startswith("/")
-            or target.startswith("//")
-            or "\\" in target
-        ):
-            target = "/"
+        target = _local_path(form.get("next") or "/")
 
         if _eq(form.get("token", "").strip(), self.token or ""):
             await self._redirect(send, target, _https(scope, headers))
@@ -305,6 +299,25 @@ class Guard:
             }
         )
         await send({"type": "http.response.body", "body": body})
+
+
+def _local_path(target: str) -> str:
+    """Return `target` if it is a path on this server, else `/`.
+
+    Browsers drop tabs and newlines from a URL, so `/<tab>/evil.example`
+    would become the other site's `//evil.example`: control characters are
+    refused along with `//` and backslashes.
+    """
+
+    if (
+        not target.startswith("/")
+        or target.startswith("//")
+        or "\\" in target
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in target)
+    ):
+        return "/"
+
+    return target
 
 
 def _qs(scope: Scope) -> str:

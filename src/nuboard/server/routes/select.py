@@ -37,6 +37,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     catalog = ctx.catalog
     store = ctx.store
     project_dir = ctx.project_dir
+    root = catalog.root.resolve()
 
     def checkpoints(
         record: dict[str, Any], steps: np.ndarray, times: np.ndarray
@@ -56,7 +57,15 @@ def routes(ctx: Context) -> list[BaseRoute]:
             if o.get("project_path") and home is not None:
                 pdir = Path(os.path.normpath(home / o["project_path"]))
 
-            if pdir is None:
+            version = o.get("version")
+
+            # run.json is data: keep the path inside the served folder
+            if (
+                pdir is None
+                or not isinstance(version, int)
+                or _fs.sanitize(o["artifact"], "") != o["artifact"]
+                or not pdir.resolve().is_relative_to(root)
+            ):
                 continue
 
             manifest = _fs.read_json(
@@ -149,7 +158,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                     )
                 else:
                     i = int(np.searchsorted(steps, c["step"], "right")) - 1
-                    c["row"] = int(steps[max(i, 0)])
+                    # a checkpoint from before the first complete step goes
+                    # with no row (the page shows it as the nearest one)
+                    c["row"] = int(steps[i]) if i >= 0 else None
 
             runs.append(
                 {

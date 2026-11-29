@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pytest
 from starlette.testclient import TestClient
@@ -261,3 +263,32 @@ def test_picks_round_trip(client):
     ).json()
     assert gone == {"deleted": saved["id"], "existed": True}
     assert client.get("/api/picks").json()["picks"] == []
+
+
+def test_a_checkpoint_from_before_the_first_complete_step_has_no_row(
+    tmp_path,
+):
+    (tmp_path / "ckpt.bin").write_bytes(b"x")
+
+    with nb.init(
+        "p", dir=tmp_path / "exp", run_name="early", capture_env=False
+    ) as run:
+        run.add_scalar("a", 1.0, step=0)
+        run.flush()
+        time.sleep(0.05)
+        # no step: guessed from when it was made, after step 0 was logged
+        run.add_artifact("model", tmp_path / "ckpt.bin", type="checkpoint")
+        time.sleep(0.05)
+        run.add_scalar({"a": 0.5, "b": 0.5}, step=1000)
+
+    app = create_app(tmp_path / "exp", cache_dir=tmp_path / "cache")
+
+    with TestClient(app) as c:
+        key = c.get("/api/runs").json()["runs"][0]["key"]
+        got = c.get(
+            "/api/steps",
+            params={"runs": key, "m": ["a", "b"], "d": ["min", "min"]},
+        ).json()
+
+    (ckpt,) = got["runs"][0]["checkpoints"]
+    assert (ckpt["step"], ckpt["exact"], ckpt["row"]) == (0, False, None)

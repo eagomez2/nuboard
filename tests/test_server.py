@@ -1223,7 +1223,13 @@ def test_token_guards_everything_but_assets(tmp_path):
             == 200
         )
 
-        for target in ("//evil.example", "/\\evil.example"):
+        # browsers drop tabs and newlines: `/<tab>/x` would be `//x`
+        for target in (
+            "//evil.example",
+            "/\\evil.example",
+            "/\t/evil.example",
+            "/\n/evil.example",
+        ):
             res = c.post("/login", data={"token": "s3cret", "next": target})
             assert res.status_code == 303 and res.headers["location"] == "/"
 
