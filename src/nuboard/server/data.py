@@ -17,7 +17,13 @@ from ..alerts import check_run
 from ..catalog import Catalog
 from ..query import resolve
 from ..reader import RunReader, align
-from ..series import LEVEL_FACTOR, aggregate, bucket_envelope, log_cut, x_values
+from ..series import (
+    LEVEL_FACTOR,
+    aggregate,
+    bucket_envelope,
+    log_cut,
+    x_values,
+)
 
 MAX_READERS = 256
 
@@ -34,11 +40,15 @@ class Store:
 
     def __init__(self, catalog: Catalog) -> None:
         self.catalog = catalog
-        self._readers: collections.OrderedDict[str, RunReader] = collections.OrderedDict()
+        self._readers: collections.OrderedDict[str, RunReader] = (
+            collections.OrderedDict()
+        )
         self._lock = threading.Lock()
         self._log_bytes: dict[str, int] = {}
         self._alerts: dict[str, tuple[Any, list[dict[str, Any]]]] = {}
-        self._timing: dict[tuple[str, int | None], tuple[Any, dict[str, Any]]] = {}
+        self._timing: dict[
+            tuple[str, int | None], tuple[Any, dict[str, Any]]
+        ] = {}
 
     def reader(self, key: str) -> RunReader | None:
         """Return the cached reader for a run, creating it if needed.
@@ -72,8 +82,9 @@ class Store:
     def fresh_reader(self, key: str) -> RunReader | None:
         """Return a reader with every byte written so far decoded.
 
-        For a compacted run this only checks that `data.parquet` is still current
-        (it is dropped when the run was resumed); its logs are read on first use.
+        For a compacted run this only checks that `data.parquet` is still
+        current (it is dropped when the run was resumed); its logs are read on
+        first use.
 
         Args:
             key: Catalog key of the run.
@@ -89,11 +100,11 @@ class Store:
         return reader
 
     def grown_logs(self) -> set[str]:
-        """Return the keys of live runs whose event logs grew since the last call.
+        """Return the keys of live runs whose logs grew since the last call.
 
         Returns:
-            Keys of running runs whose total `events.*` file size changed. On the
-            first call every running run counts as grown.
+            Keys of running runs whose total `events.*` file size changed. On
+            the first call every running run counts as grown.
         """
         grown = set()
 
@@ -147,7 +158,10 @@ class Store:
         if reader is None:
             return []
 
-        state = (tuple(sorted(reader.log_sizes().items())), reader.parquet is not None)
+        state = (
+            tuple(sorted(reader.log_sizes().items())),
+            reader.parquet is not None,
+        )
         cached = self._alerts.get(key)
 
         if cached is None or cached[0] != state:
@@ -157,9 +171,10 @@ class Store:
         return cached[1]
 
     def timing(self, key: str, rank: int | None) -> dict[str, Any] | None:
-        """Return the Timing tab's summary of a run (see `nuboard.timings.summarize`).
+        """Return the Timing tab's summary of a run (see `summarize`).
 
-        Cached until the run's log sizes, compaction state or `run.json` change.
+        Cached until the run's log sizes, compaction state or `run.json`
+        change.
 
         Args:
             key: Catalog key of the run.
@@ -187,15 +202,20 @@ class Store:
 
         if cached is None or cached[0] != state:
             with reader.lock:
-                cached = self._timing[(key, rank)] = (state, summarize(reader, meta, rank))
+                cached = self._timing[(key, rank)] = (
+                    state,
+                    summarize(reader, meta, rank),
+                )
 
             while len(self._timing) > MAX_READERS:
                 self._timing.pop(next(iter(self._timing)))
 
         return cached[1]
 
-    def timing_spans(self, key: str, step: int | None) -> dict[str, Any] | None:
-        """Return the spans of one step of a run, for the Timing tab's timeline.
+    def timing_spans(
+        self, key: str, step: int | None
+    ) -> dict[str, Any] | None:
+        """Return the spans of one step of a run, for the Timing timeline.
 
         Args:
             key: Catalog key of the run.
@@ -214,7 +234,8 @@ class Store:
         with reader.lock:
             return spans(reader, reader.meta(), step)
 
-    # -- series ----------------------------------------------------------------
+    # -- series
+    # ----------------------------------------------------------------
     def raw_series(
         self,
         key: str,
@@ -226,7 +247,7 @@ class Store:
         xmax: float | None,
         logx: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool] | None:
-        """Load one run's series of `metric` at a resolution that suits the chart.
+        """Load a run's series of `metric` at a resolution for the chart.
 
         For compacted runs, the coarsest Parquet level that still has at least
         `2 * points` points in the visible range is read (the visible share is
@@ -250,15 +271,17 @@ class Store:
             logx: The chart has a log x-axis.
 
         Returns:
-            A tuple `(x, y, lo, hi, band)`, or None if the run is unknown or has
-            no data for `metric`. When `band` is True the metric was logged with
-            `low` and `high`, and `lo` and `hi` are those bounds (NaN where a
-            point has none). Otherwise they bound the values each point
+            A tuple `(x, y, lo, hi, band)`, or None if the run is unknown or
+            has no data for `metric`. When `band` is True the metric was logged
+            with `low` and `high`, and `lo` and `hi` are those bounds (NaN
+            where a point has none). Otherwise they bound the values each point
             summarizes (equal to `y` for raw data).
         """
 
         if x_kind.startswith("metric:"):
-            return self._series_against(key, metric, x_kind[7:], rank, points, xmin, xmax, logx)
+            return self._series_against(
+                key, metric, x_kind[7:], rank, points, xmin, xmax, logx
+            )
 
         reader = self.fresh_reader(key)
         record = self.catalog.get(key)
@@ -277,7 +300,8 @@ class Store:
 
             frac = 1.0
 
-            if xmin is not None or xmax is not None:  # estimate visible share from coarsest level
+            # estimate visible share from coarsest level
+            if xmin is not None or xmax is not None:
                 s, t, *_ = pq.read(metric, len(counts) - 1, rank)
                 xc = x_values(x_kind, s, t, start)
 
@@ -294,7 +318,10 @@ class Store:
                 if n * frac >= points * 2:
                     level = i
 
-            band = bool(pq.levels(metric + fmt.BAND_LOW) or pq.levels(metric + fmt.BAND_HIGH))
+            band = bool(
+                pq.levels(metric + fmt.BAND_LOW)
+                or pq.levels(metric + fmt.BAND_HIGH)
+            )
 
             def read_level(k: int) -> tuple[np.ndarray, ...]:
                 """Read zoom level `k` as `(steps, times, values, lo, hi)`."""
@@ -303,8 +330,12 @@ class Store:
                 hi = np.where(np.isnan(hi), v, hi)
 
                 if band:  # the outer edges of the bounds each point summarizes
-                    lo = _level_bound(pq.read(metric + fmt.BAND_LOW, k, rank), s, 3)
-                    hi = _level_bound(pq.read(metric + fmt.BAND_HIGH, k, rank), s, 4)
+                    lo = _level_bound(
+                        pq.read(metric + fmt.BAND_LOW, k, rank), s, 3
+                    )
+                    hi = _level_bound(
+                        pq.read(metric + fmt.BAND_HIGH, k, rank), s, 4
+                    )
 
                 return s, t, v, lo, hi
 
@@ -334,8 +365,16 @@ class Store:
         x = x_values(x_kind, s, t, start)
 
         if xmin is not None or xmax is not None:
-            i0 = int(np.searchsorted(x, xmin, "left")) - 1 if xmin is not None else 0
-            i1 = int(np.searchsorted(x, xmax, "right")) + 1 if xmax is not None else len(x)
+            i0 = (
+                int(np.searchsorted(x, xmin, "left")) - 1
+                if xmin is not None
+                else 0
+            )
+            i1 = (
+                int(np.searchsorted(x, xmax, "right")) + 1
+                if xmax is not None
+                else len(x)
+            )
             sl = slice(max(i0, 0), min(i1, len(x)))
             x, v, lo, hi = x[sl], v[sl], lo[sl], hi[sl]
 
@@ -352,11 +391,11 @@ class Store:
         xmax: float | None,
         logx: bool = False,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool] | None:
-        """`metric` with another metric (e.g. tokens seen) as x, matched by step.
+        """`metric` against another metric (e.g. tokens) as x, by step.
 
         The x metric is interpolated at each step of `metric`. When it only
-        grows (tokens, epochs, samples), a zoom range in its units is turned into
-        a step range, so zooming still loads finer data.
+        grows (tokens, epochs, samples), a zoom range in its units is turned
+        into a step range, so zooming still loads finer data.
         """
         reader = self.fresh_reader(key)
 
@@ -386,7 +425,14 @@ class Store:
                 smax = float(np.interp(xmax, xv, xs_f))
 
         data = self.raw_series(
-            key, metric, "step", rank, points, smin, smax, logx=logx and increasing
+            key,
+            metric,
+            "step",
+            rank,
+            points,
+            smin,
+            smax,
+            logx=logx and increasing,
         )
 
         if data is None:
@@ -396,7 +442,8 @@ class Store:
         x = np.interp(steps, xs_f, xv, left=np.nan, right=np.nan)
         keep = np.isfinite(x)
 
-        if not increasing:  # e.g. a learning rate: plot as a curve ordered by x
+        # e.g. a learning rate: plot as a curve ordered by x
+        if not increasing:
             if xmin is not None:
                 keep &= x >= xmin
 
@@ -411,8 +458,10 @@ class Store:
 
         return x, v, lo, hi, band
 
-    def _baseline(self, keys: list[str], metric: str) -> dict[str, float] | None:
-        """Return the baseline of `metric` set with `add_scalar_baseline`, averaged over `keys`.
+    def _baseline(
+        self, keys: list[str], metric: str
+    ) -> dict[str, float] | None:
+        """Return the baseline of `metric`, averaged over `keys`.
 
         Args:
             keys: Catalog keys of the runs.
@@ -426,9 +475,13 @@ class Store:
         found = []
 
         for key in keys:
-            b = ((self.catalog.get(key) or {}).get("baselines") or {}).get(metric)
+            b = ((self.catalog.get(key) or {}).get("baselines") or {}).get(
+                metric
+            )
 
-            if isinstance(b, dict) and isinstance(b.get("value"), (int, float)):
+            if isinstance(b, dict) and isinstance(
+                b.get("value"), (int, float)
+            ):
                 found.append(b)
 
         if not found:
@@ -437,7 +490,11 @@ class Store:
         out = {}
 
         for field in ("value", "low", "high"):
-            vals = [b[field] for b in found if isinstance(b.get(field), (int, float))]
+            vals = [
+                b[field]
+                for b in found
+                if isinstance(b.get(field), (int, float))
+            ]
 
             if vals:
                 out[field] = sum(vals) / len(vals)
@@ -461,18 +518,18 @@ class Store:
         """Build the data of one chart as an Arrow IPC stream.
 
         Without `group_by`, each run with data becomes one series, bucketed to
-        about `points` points. With `group_by`, runs are grouped by that field's
-        value (see `resolve`) and each group becomes one aggregated series,
-        sorted by group value.
+        about `points` points. With `group_by`, runs are grouped by that
+        field's value (see `resolve`) and each group becomes one aggregated
+        series, sorted by group value.
 
         Args:
             keys: Catalog keys of the runs to plot.
             metric: Metric name.
             x_kind: The x axis, as for `raw_series`.
             group_by: Field to group runs by, or None for one series per run.
-            agg: Band of grouped series: `std` (mean ± std), `sem` (mean ± standard
-                error), `minmax` (mean with min/max), `median` (median with
-                min/max) or anything else for the mean with no band.
+            agg: Band of grouped series: `std` (mean ± std), `sem` (mean ±
+                standard error), `minmax` (mean with min/max), `median` (median
+                with min/max) or anything else for the mean with no band.
             points: Approximate number of points per series.
             rank: Process rank whose values to read.
             xmin: Lower end of the zoom range in x units, or None.
@@ -483,22 +540,28 @@ class Store:
 
         Returns:
             An Arrow IPC stream with one row per point and the columns `series`
-            (index into the series metadata), `x`, `y`, `lo` and `hi`. The schema
-            metadata holds `metric`, `x` and `series`, a JSON list with each
-            series' label, runs, group value, group size (`n`, grouped only),
-            whether `lo` and `hi` are logged bounds to draw as a band (`band`,
-            ungrouped only), the scalar's baseline (`baseline`: `value` and
-            optionally `low` and `high`, or None; for a group, the mean over
-            its runs that have one), last finite value, whether it has
-            non-finite values and, with `logx`, how many points at x <= 0
+            (index into the series metadata), `x`, `y`, `lo` and `hi`. The
+            schema metadata holds `metric`, `x` and `series`, a JSON list with
+            each series' label, runs, group value, group size (`n`, grouped
+            only), whether `lo` and `hi` are logged bounds to draw as a band
+            (`band`, ungrouped only), the scalar's baseline (`baseline`:
+            `value` and optionally `low` and `high`, or None; for a group, the
+            mean over its runs that have one), last finite value, whether it
+            has non-finite values and, with `logx`, how many points at x <= 0
             were left out (`nonpositive`).
         """
         logx = logx and x_kind != "time"
         series_meta: list[dict[str, Any]] = []
-        cols: dict[str, list[np.ndarray]] = {c: [] for c in ("series", "x", "y", "lo", "hi")}
+        cols: dict[str, list[np.ndarray]] = {
+            c: [] for c in ("series", "x", "y", "lo", "hi")
+        }
 
         def add(
-            meta: dict[str, Any], x: np.ndarray, y: np.ndarray, lo: np.ndarray, hi: np.ndarray
+            meta: dict[str, Any],
+            x: np.ndarray,
+            y: np.ndarray,
+            lo: np.ndarray,
+            hi: np.ndarray,
         ) -> None:
             """Append one series and its metadata to the output columns."""
             idx = len(series_meta)
@@ -511,16 +574,22 @@ class Store:
             for name, arr in (("x", x), ("y", y), ("lo", lo), ("hi", hi)):
                 cols[name].append(np.asarray(arr, "f8"))
 
-        loaded: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]] = {}
+        loaded: dict[
+            str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, bool]
+        ] = {}
         dropped: dict[str, int] = {}
 
         for key in keys:
-            data = self.raw_series(key, metric, x_kind, rank, points, xmin, xmax, logx)
+            data = self.raw_series(
+                key, metric, x_kind, rank, points, xmin, xmax, logx
+            )
 
             if data is None:
                 continue
 
-            if logx:  # a log axis cannot show x <= 0 (step 0, the start of relative time)
+            # a log axis cannot show x <= 0 (step 0, the start of relative
+            # time)
+            if logx:
                 x, v, lo, hi, band = data
                 keep = x > 0
                 dropped[key] = int(len(x) - np.count_nonzero(keep))
@@ -531,14 +600,18 @@ class Store:
             loaded[key] = data
 
         if not group_by:
-            names = {key: (self.catalog.get(key) or {}).get("name", key) for key in loaded}
+            names = {
+                key: (self.catalog.get(key) or {}).get("name", key)
+                for key in loaded
+            }
             counts = collections.Counter(names.values())
 
             for key, (x, v, lo, hi, band) in loaded.items():
                 xb, yb, lob, hib = bucket_envelope(x, v, lo, hi, points, logx)
                 label = names[key]
 
-                if counts[label] > 1:  # series are told apart by label in the viewer
+                # series are told apart by label in the viewer
+                if counts[label] > 1:
                     label = f"{label} ({key.rsplit('-', 1)[-1]})"
 
                 add(
@@ -548,7 +621,11 @@ class Store:
                         "group": None,
                         "band": band,
                         "baseline": self._baseline([key], metric),
-                        **({"nonpositive": dropped.get(key, 0)} if logx else {}),
+                        **(
+                            {"nonpositive": dropped.get(key, 0)}
+                            if logx
+                            else {}
+                        ),
                     },
                     xb,
                     yb,
@@ -565,7 +642,9 @@ class Store:
                 groups.setdefault(label, []).append(key)
                 values[label] = value
 
-            for label in sorted(groups, key=lambda lb: _sort_value(values[lb])):
+            for label in sorted(
+                groups, key=lambda lb: _sort_value(values[lb])
+            ):
                 members = groups[label]
                 stats = aggregate(
                     [loaded[k][0] for k in members],
@@ -596,7 +675,13 @@ class Store:
                         "n": len(members),
                         "baseline": self._baseline(members, metric),
                         **(
-                            {"nonpositive": sum(dropped.get(k, 0) for k in members)} if logx else {}
+                            {
+                                "nonpositive": sum(
+                                    dropped.get(k, 0) for k in members
+                                )
+                            }
+                            if logx
+                            else {}
                         ),
                     },
                     stats["x"][keep],
@@ -616,7 +701,9 @@ class Store:
         table = pa.table(arrays)
         table = table.replace_schema_metadata(
             {
-                "series": json.dumps(series_meta, allow_nan=False, default=str),
+                "series": json.dumps(
+                    series_meta, allow_nan=False, default=str
+                ),
                 "metric": metric,
                 "x": x_kind,
             }
@@ -637,7 +724,7 @@ def _log_levels(
     xmin: float | None,
     xmax: float | None,
 ) -> tuple[np.ndarray, ...]:
-    """Stitch zoom levels for a log x-axis: coarse on the right, finer to the left.
+    """Stitch zoom levels for a log x axis: coarse right, finer left.
 
     Starting at `level`, each level is used from where it is fine enough (see
     `log_cut`) up to where the coarser one took over; the next finer level
@@ -664,7 +751,9 @@ def _log_levels(
 
         if lo_x is None:  # the first positive x of the raw data, about
             positive = x[x > 0]
-            lo_x = float(positive[0]) / LEVEL_FACTOR**k if len(positive) else 1.0
+            lo_x = (
+                float(positive[0]) / LEVEL_FACTOR**k if len(positive) else 1.0
+            )
 
         hi_x = xmax if xmax is not None else (float(x[-1]) if len(x) else lo_x)
         cut = -np.inf if k == 0 else log_cut(x, lo_x, max(hi_x, lo_x), points)
@@ -679,13 +768,17 @@ def _log_levels(
     return tuple(np.concatenate([p[i] for p in parts]) for i in range(5))
 
 
-def _level_bound(data: tuple[np.ndarray, ...], steps: np.ndarray, col: int) -> np.ndarray:
-    """Align one band bound read from a Parquet zoom level with the metric's steps.
+def _level_bound(
+    data: tuple[np.ndarray, ...], steps: np.ndarray, col: int
+) -> np.ndarray:
+    """Align one band bound from a Parquet zoom level with the steps.
 
     Args:
-        data: `(steps, times, values, vmin, vmax)` of the bound's companion scalar.
+        data: `(steps, times, values, vmin, vmax)` of the bound's companion
+            scalar.
         steps: Steps of the metric at the same level.
-        col: Column to use: 3 (`vmin`) for the low bound, 4 (`vmax`) for the high one.
+        col: Column to use: 3 (`vmin`) for the low bound, 4 (`vmax`) for the
+            high one.
 
     Returns:
         One bound per step; NaN where the bound has none.
@@ -700,7 +793,7 @@ def _level_bound(data: tuple[np.ndarray, ...], steps: np.ndarray, col: int) -> n
 
 
 def _label(value: Any) -> str:
-    """Format a group value as a short label (`(none)` for None, compact floats)."""
+    """Format a group value as a short label (`(none)` for None)."""
 
     if value is None:
         return "(none)"

@@ -31,7 +31,12 @@ def test_imports_tf2_pytorch_and_tensorboardx_logs(tmp_path):
 
     runs = _runs(tmp_path)
     tf_train = runs["tf2/lr0.01/train"]
-    assert tf_train.config == {"lr": 0.01, "optimizer": "adam", "layers": 3, "dropout_on": True}
+    assert tf_train.config == {
+        "lr": 0.01,
+        "optimizer": "adam",
+        "layers": 3,
+        "dropout_on": True,
+    }
     assert tf_train.record["group"] == "tf2/lr0.01"
     assert tf_train.record["status"] == "finished"
     assert "tensorboard" in tf_train.record["tags"]
@@ -51,10 +56,13 @@ def test_imports_tf2_pytorch_and_tensorboardx_logs(tmp_path):
         ("weights", "application/x-nuboard-histogram+json"),
     }
 
-    # TF2's histogram tensor (left, right, count per bucket) is re-binned evenly
+    # TF2's histogram tensor (left, right, count per bucket) is re-binned
+    # evenly
     (weights,) = [m for m in reader.media() if m.key == "weights"]
     data = json.loads(reader.read_media(weights))
-    assert len(data["counts"]) == 50 and sum(data["counts"]) == pytest.approx(100)
+    assert len(data["counts"]) == 50 and sum(data["counts"]) == pytest.approx(
+        100
+    )
     assert data["edges"][0] == data["min"] and data["edges"][-1] == data["max"]
     assert [t.text for t in reader.texts("note")] == ["hello **tf**"]
 
@@ -64,7 +72,8 @@ def test_imports_tf2_pytorch_and_tensorboardx_logs(tmp_path):
     assert set(torch_run.summary) == {"train/loss", "hparam/acc"}
     assert {m.key for m in torch_run.reader().media()} == {"img", "snd", "h"}
 
-    # PyTorch writes TF1 HistogramProtos, which carry the sum and sum of squares
+    # PyTorch writes TF1 HistogramProtos, which carry the sum and sum of
+    # squares
     (h,) = [m for m in torch_run.reader().media() if m.key == "h"]
     data = json.loads(torch_run.reader().read_media(h))
     assert data["count"] == 50 and sum(data["counts"]) == pytest.approx(50)
@@ -83,7 +92,9 @@ def test_keeps_the_original_wall_times(tmp_path):
     import_logdir(DATA / "tbx", "tb", dir=tmp_path)
     run = next(iter(_runs(tmp_path).values()))
     times = [
-        e.wall_time for f in sorted((DATA / "tbx").rglob("*tfevents*")) for e in read_events(f)
+        e.wall_time
+        for f in sorted((DATA / "tbx").rglob("*tfevents*"))
+        for e in read_events(f)
     ]
 
     assert run.record["started"] == pytest.approx(min(times))
@@ -123,7 +134,8 @@ def test_an_import_stopped_part_way_is_redone(tmp_path, monkeypatch):
         calls.append(1)
 
         if len(calls) == 1:
-            write(run, files[:1], result, prefix)  # part of the data, then Ctrl+C
+            # part of the data, then Ctrl+C
+            write(run, files[:1], result, prefix)
             raise KeyboardInterrupt
 
         return write(run, files, result, prefix)
@@ -139,10 +151,13 @@ def test_an_import_stopped_part_way_is_redone(tmp_path, monkeypatch):
 
     again = import_logdir(DATA / "torch", "tb", dir=tmp_path)
     assert not any(r.skipped for r in again)
-    assert {h.record["status"] for h in _runs(tmp_path).values()} == {"finished"}
+    assert {h.record["status"] for h in _runs(tmp_path).values()} == {
+        "finished"
+    }
     assert len(_runs(tmp_path)) == len(again)
 
-    full = import_logdir(DATA / "torch", "tb2", dir=tmp_path)  # one never stopped
+    # one never stopped
+    full = import_logdir(DATA / "torch", "tb2", dir=tmp_path)
     assert [r.scalars for r in again] == [r.scalars for r in full]
 
 
@@ -150,7 +165,8 @@ def test_single_run_folder_and_truncated_file(tmp_path):
     src = tmp_path / "logs" / "solo"
     shutil.copytree(DATA / "tbx" / "exp1", src)
     event_file = next(src.iterdir())
-    event_file.write_bytes(event_file.read_bytes()[:-7])  # a writer killed mid-record
+    # a writer killed mid-record
+    event_file.write_bytes(event_file.read_bytes()[:-7])
 
     (result,) = import_logdir(src, "tb", dir=tmp_path / "out")
 
@@ -176,11 +192,13 @@ def test_negative_and_packed_tensor_values():
                 return bytes(out)
 
     packed = varint(-3) + varint(5)
-    proto = b"\x08\x03" + b"\x3a" + varint(len(packed)) + packed  # dtype=int32, int_val
+    # dtype=int32, int_val
+    proto = b"\x08\x03" + b"\x3a" + varint(len(packed)) + packed
     assert _tensor(proto) == (3, [], [-3, 5])
 
     content = struct.pack("<2d", 1.5, -2.0)
-    proto = b"\x08\x02" + b"\x22" + varint(len(content)) + content  # dtype=double, tensor_content
+    # dtype=double, tensor_content
+    proto = b"\x08\x02" + b"\x22" + varint(len(content)) + content
     assert _tensor(proto) == (2, [], [1.5, -2.0])
 
 
@@ -203,11 +221,27 @@ def test_cli_import_tensorboard(tmp_path, capsys):
     assert "2 run(s) imported" in out
     assert all(h.record["tags"] == ["keras"] for h in _runs(tmp_path).values())
 
-    main(["import-tensorboard", str(DATA / "tf2"), "-p", "tb", "--dir", str(tmp_path)])
+    main(
+        [
+            "import-tensorboard",
+            str(DATA / "tf2"),
+            "-p",
+            "tb",
+            "--dir",
+            str(tmp_path),
+        ]
+    )
     assert capsys.readouterr().out.count("skipped   ") == 2
 
     with pytest.raises(SystemExit, match="no TensorBoard event files"):
-        main(["import-tensorboard", str(tmp_path / "tb" / "runs"), "--dir", str(tmp_path)])
+        main(
+            [
+                "import-tensorboard",
+                str(tmp_path / "tb" / "runs"),
+                "--dir",
+                str(tmp_path),
+            ]
+        )
 
 
 def _varint(n: int) -> bytes:
@@ -229,13 +263,25 @@ def _field(number: int, payload: bytes) -> bytes:
 
 def test_imports_pr_curves(tmp_path):
     # TensorBoard's pr_curves tensor: rows TP, FP, TN, FN, precision, recall
-    rows = [[3, 2, 0], [2, 1, 0], [0, 1, 2], [0, 1, 3], [0.6, 0.667, 1.0], [1.0, 0.667, 0.0]]
+    rows = [
+        [3, 2, 0],
+        [2, 1, 0],
+        [0, 1, 2],
+        [0, 1, 3],
+        [0.6, 0.667, 1.0],
+        [1.0, 0.667, 0.0],
+    ]
     content = struct.pack("<18f", *(v for r in rows for v in r))
     shape = _field(2, _field(2, b"\x08\x06") + _field(2, b"\x08\x03"))
     tensor = b"\x08\x01" + shape + _field(4, content)  # dtype float
     meta = _field(1, _field(1, b"pr_curves"))
     value = _field(1, b"pr/cat") + _field(9, meta) + _field(8, tensor)
-    event = b"\x09" + struct.pack("<d", 1700000000.0) + b"\x10\x07" + _field(5, _field(1, value))
+    event = (
+        b"\x09"
+        + struct.pack("<d", 1700000000.0)
+        + b"\x10\x07"
+        + _field(5, _field(1, value))
+    )
     folder = tmp_path / "logs" / "pr"
     folder.mkdir(parents=True)
     record = struct.pack("<Q", len(event)) + b"\0" * 4 + event + b"\0" * 4
@@ -256,11 +302,19 @@ def test_imports_pr_curves(tmp_path):
 def _event(step: int, *values: bytes) -> bytes:
     """A TFRecord holding one event with these `Summary.Value`s."""
     summary = b"".join(_field(1, v) for v in values)
-    event = b"\x09" + struct.pack("<d", 1700000000.0) + b"\x10" + _varint(step) + _field(5, summary)
+    event = (
+        b"\x09"
+        + struct.pack("<d", 1700000000.0)
+        + b"\x10"
+        + _varint(step)
+        + _field(5, summary)
+    )
     return struct.pack("<Q", len(event)) + b"\0" * 4 + event + b"\0" * 4
 
 
-def _tensor_value(tag: str, plugin: str, dtype: int, shape: list[int], content: bytes) -> bytes:
+def _tensor_value(
+    tag: str, plugin: str, dtype: int, shape: list[int], content: bytes
+) -> bytes:
     dims = b"".join(_field(2, b"\x08" + _varint(d)) for d in shape)
     tensor = b"\x08" + _varint(dtype) + _field(2, dims) + _field(4, content)
     return (
@@ -275,7 +329,8 @@ def test_imports_meshes_as_point_clouds_and_gifs_as_videos(tmp_path):
     colors = bytes([255, 0, 0, 0, 255, 0])
     faces = struct.pack("<3i", 0, 1, 1)
     gif = b"GIF89a" + b"\0" * 20
-    image = _field(1, b"rollout") + _field(4, _field(4, gif))  # a TF1 Summary.Image
+    # a TF1 Summary.Image
+    image = _field(1, b"rollout") + _field(4, _field(4, gif))
     folder = tmp_path / "logs" / "mesh"
     folder.mkdir(parents=True)
     (folder / "events.out.tfevents.1.host").write_bytes(
@@ -294,9 +349,15 @@ def test_imports_meshes_as_point_clouds_and_gifs_as_videos(tmp_path):
     reader = next(iter(_runs(tmp_path / "out").values())).reader()
     items = {m.key: m for m in reader.media()}
     assert set(items) == {"cube", "rollout"}
-    assert items["cube"].meta["points"] == 2 and items["cube"].meta["colors"] is True
+    assert (
+        items["cube"].meta["points"] == 2
+        and items["cube"].meta["colors"] is True
+    )
     assert items["cube"].step == 3
     data = reader.read_media(items["cube"])
-    assert struct.unpack("<6f", data[:24]) == (0, 0, 0, 1, 2, 3) and data[24:] == colors
+    assert (
+        struct.unpack("<6f", data[:24]) == (0, 0, 0, 1, 2, 3)
+        and data[24:] == colors
+    )
     assert items["rollout"].meta["kind"] == "video"
     assert reader.read_media(items["rollout"]) == gif

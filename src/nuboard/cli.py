@@ -1,4 +1,4 @@
-"""Command line: `nuboard up`, `demo`, `compact`, `ls`, `artifact`, `merge` and friends."""
+"""Command line: `nuboard up`, `demo`, `compact`, `ls` and friends."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ DEFAULT_PORT = 6070
 
 
 def _default_dir() -> str:
-    """Return `$<PREFIX>_DIR` if set, else `DEFAULT_ROOT` if it is a folder, else `.`."""
+    """Return `$<PREFIX>_DIR`, else `DEFAULT_ROOT` if a folder, else `.`."""
     env = os.environ.get(f"{ENV_PREFIX}_DIR")
 
     if env:
@@ -29,7 +29,7 @@ def _default_dir() -> str:
 
 
 def _free_port(host: str, port: int) -> int:
-    """Return the first port from `port` to `port + 19` that can be bound on `host`.
+    """Return the first port from `port` to `port + 19` free on `host`.
 
     Wildcard hosts (`0.0.0.0`, `::`) are probed on `127.0.0.1`. Exits with
     `SystemExit` when none of the 20 ports is free. A port whose last server
@@ -45,7 +45,12 @@ def _free_port(host: str, port: int) -> int:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
             try:
-                s.bind((host if host not in ("0.0.0.0", "::") else "127.0.0.1", candidate))
+                s.bind(
+                    (
+                        host if host not in ("0.0.0.0", "::") else "127.0.0.1",
+                        candidate,
+                    )
+                )
                 return candidate
             except OSError:
                 continue
@@ -63,12 +68,16 @@ def _need_viewer() -> None:
         import uvicorn  # noqa: F401
     except ImportError as exc:
         raise SystemExit(
-            f"{exc.name} is missing. Reinstall with: pip install --force-reinstall {NAME} "
+            f"{exc.name} is missing. Reinstall with: pip install "
+            f"--force-reinstall {NAME} "
             f"(or uv pip install --reinstall {NAME})"
         ) from None
 
 
-NO_TOKEN_WARNING = "  Warning: no token, so anyone who can reach this address can use the viewer."
+NO_TOKEN_WARNING = (
+    "  Warning: no token, so anyone who can reach this "
+    "address can use the viewer."
+)
 
 
 def share_warning(
@@ -79,12 +88,14 @@ def share_warning(
     read_only_hypotheses: bool = False,
     lock_directions: bool = False,
 ) -> list[str]:
-    """Return the lines of the warning `up` prints when it listens on a non-local address.
+    """Return the warning `up` prints when it listens on a public address.
 
     Args:
-        token: The viewer asks for a token. Without one, the warning starts with
-            `NO_TOKEN_WARNING`, which `up` prints even when this warning is hidden.
-        edit_artifacts: Artifact versions can be added and unlinked from the viewer.
+        token: The viewer asks for a token. Without one, the warning starts
+            with `NO_TOKEN_WARNING`, which `up` prints even when this warning
+            is hidden.
+        edit_artifacts: Artifact versions can be added and unlinked from the
+            viewer.
         read_only_reports: Reports cannot be changed.
         read_only_hypotheses: Hypothesis boards cannot be changed.
         lock_directions: Directions cannot be saved.
@@ -94,14 +105,17 @@ def share_warning(
     """
     who = "anyone with the link" if token else "anyone who can reach it"
     head = (
-        f"  Warning: this app is open to other computers, and {who} can use it."
+        f"  Warning: this app is open to other computers, and {who} can use "
+        "it."
         if token
         else NO_TOKEN_WARNING
     )
     secret = "the token and the data travel" if token else "the data travel"
     points = [
-        f"The app speaks plain HTTP: {secret} unencrypted. Outside a trusted network, put it"
-        " behind HTTPS (Caddy, nginx) or use a private network such as Tailscale."
+        f"The app speaks plain HTTP: {secret} unencrypted. Outside a trusted "
+        "network, put it"
+        " behind HTTPS (Caddy, nginx) or use a private network such as "
+        "Tailscale."
     ]
     parts = [
         ("reports", "--read-only-reports", read_only_reports),
@@ -111,34 +125,48 @@ def share_warning(
     editable = [(name, flag) for name, flag, locked in parts if not locked]
 
     if not editable:
-        points.append("Reports, hypotheses and directions are read-only: nobody can change them.")
+        points.append(
+            "Reports, hypotheses and directions are read-only: nobody can "
+            "change them."
+        )
     else:
         still = "can still edit" if len(editable) < len(parts) else "can edit"
         upload = "" if read_only_reports else ", and upload files into reports"
         points.append(
-            f"{who.capitalize()} {still} {_and([n for n, _ in editable])}{upload}."
+            f"{who.capitalize()} {still} "
+            f"{_and([n for n, _ in editable])}{upload}."
             f" For people who only read, add {_and([f for _, f in editable])}."
         )
 
-    points.append("Notes, tags, fields, pins, collections and saved views can always be edited.")
+    points.append(
+        "Notes, tags, fields, pins, collections and saved views can always "
+        "be edited."
+    )
 
     if edit_artifacts:
         points.append(
-            f"With --edit-artifacts, {who} can add artifact versions that point at files"
+            f"With --edit-artifacts, {who} can add artifact versions that "
+            "point at files"
             " on this machine, and unlink versions."
         )
 
     lines = [head]
 
     for point in points:
-        lines += textwrap.wrap(point, 84, initial_indent="    - ", subsequent_indent="      ")
+        lines += textwrap.wrap(
+            point, 84, initial_indent="    - ", subsequent_indent="      "
+        )
 
     return [*lines, "  Hide this warning with --no-share-warning."]
 
 
 def _and(items: list[str]) -> str:
     """Join `items` as `a, b and c`."""
-    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+    return (
+        items[0]
+        if len(items) == 1
+        else ", ".join(items[:-1]) + " and " + items[-1]
+    )
 
 
 def up(
@@ -162,31 +190,35 @@ def up(
 
     When `host` is a loopback address, the app only accepts loopback `Host`
     headers and, without a token, refuses requests that came through a proxy or
-    tunnel. Otherwise it needs an access token: `token`, else
-    `$NUBOARD_TOKEN`, else a random one, printed in the viewer's link. If `port`
-    is taken, the next free port (up to 19 above it) is used.
+    tunnel. Otherwise it needs an access token: `token`, else `$NUBOARD_TOKEN`,
+    else a random one, printed in the viewer's link. If `port` is taken, the
+    next free port (up to 19 above it) is used.
 
     Args:
         directory: Folder holding the runs to view; `~` is expanded.
         host: Interface to listen on.
         port: Preferred port.
-        open_browser: Open a browser tab on the viewer URL after about a second.
+        open_browser: Open a browser tab on the viewer URL after about a
+            second.
         before_start: Currently unused.
         token: Access token; also used on a loopback address when given.
         no_token: Serve a non-loopback address without a token.
-        edit_artifacts: Allow adding, unlinking and restoring artifact versions.
+        edit_artifacts: Allow adding, unlinking and restoring artifact
+            versions.
         read_only_reports: Refuse changes to reports, including uploads.
         read_only_hypotheses: Refuse changes to hypothesis boards.
-        lock_directions: Refuse changes to which way is better for each scalar (`directions.json`).
+        lock_directions: Refuse changes to which way is better for each scalar
+            (`directions.json`).
         max_image_mb: Size limit, in MB, of an image uploaded into a report.
         max_text_mb: Size limit, in MB, of a text file uploaded into a report.
-        max_audio_mb: Size limit, in MB, of an audio file uploaded into a report.
-        share_warning_shown: On a non-local address, print `share_warning` after the startup
-            lines.
+        max_audio_mb: Size limit, in MB, of an audio file uploaded into a
+            report.
+        share_warning_shown: On a non-local address, print `share_warning`
+            after the startup lines.
 
     Raises:
-        SystemExit: If the viewer dependencies are missing, `directory` does not
-            exist, or no free port is found.
+        SystemExit: If the viewer dependencies are missing, `directory` does
+            not exist, or no free port is found.
     """
     _need_viewer()
     import uvicorn
@@ -209,7 +241,9 @@ def up(
 
     app = create_app(
         root,
-        allowed_hosts=["127.0.0.1", "localhost", "[::1]", "::1"] if loopback else None,
+        allowed_hosts=["127.0.0.1", "localhost", "[::1]", "::1"]
+        if loopback
+        else None,
         token=token,
         local_only=loopback and token is None and not no_token,
         edit_artifacts=edit_artifacts,
@@ -221,35 +255,58 @@ def up(
         max_audio_bytes=int(max_audio_mb * 1024 * 1024),
     )
     port = _free_port(host, port)
-    shown = "localhost" if loopback else socket.gethostname() if host in ("0.0.0.0", "::") else host
+    shown = (
+        "localhost"
+        if loopback
+        else socket.gethostname()
+        if host in ("0.0.0.0", "::")
+        else host
+    )
     url = f"http://{shown}:{port}/"
     link = f"{url}?token={token}" if token else url
     catalog = app.state.store.catalog
     runs = len(catalog.runs())
 
-    from .remove import purge  # finish deletions `rm` had to leave (files open on Windows)
+    # finish deletions `rm` had to leave (files open on Windows)
+    from .remove import purge
 
-    for project in {catalog.project_dir(p["name"]) for p in catalog.projects()} - {None}:
+    for project in {
+        catalog.project_dir(p["name"]) for p in catalog.projects()
+    } - {None}:
         purge(project)
 
-    print(f"{NAME} serving {root.resolve()} ({runs} runs) at {link}  (Ctrl+C to stop)")
+    print(
+        f"{NAME} serving {root.resolve()} ({runs} runs) at {link}  (Ctrl+C "
+        "to stop)"
+    )
 
     if token:
-        print("  Open the link above once per browser; it signs the browser in.")
+        print(
+            "  Open the link above once per browser; it signs the browser in."
+        )
     elif not loopback and not share_warning_shown:
         print(NO_TOKEN_WARNING)
 
     if edit_artifacts:
-        print("  Artifact versions can be added, unlinked and restored from the viewer.")
+        print(
+            "  Artifact versions can be added, unlinked and restored from "
+            "the viewer."
+        )
 
     if read_only_reports:
-        print("  Reports are read-only: they cannot be edited and nothing can be uploaded.")
+        print(
+            "  Reports are read-only: they cannot be edited and nothing can "
+            "be uploaded."
+        )
 
     if read_only_hypotheses:
         print("  Hypotheses are read-only: boards cannot be changed.")
 
     if lock_directions:
-        print("  Directions (which way is better) are locked: views can flip them, not save them.")
+        print(
+            "  Directions (which way is better) are locked: views can flip "
+            "them, not save them."
+        )
 
     if not loopback and share_warning_shown:
         lines = share_warning(
@@ -267,18 +324,28 @@ def up(
     # Open live-update streams end once Ctrl+C sets should_exit; the timeout
     # bounds the wait for any other request still in flight
     server = uvicorn.Server(
-        uvicorn.Config(app, host=host, port=port, log_level="warning", timeout_graceful_shutdown=3)
+        uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level="warning",
+            timeout_graceful_shutdown=3,
+        )
     )
     app.state.stopping = lambda: server.should_exit
 
     try:
         server.run()
-    except KeyboardInterrupt:  # uvicorn re-raises the Ctrl+C once it has shut down
+    # uvicorn re-raises the Ctrl+C once it has shut down
+    except KeyboardInterrupt:
         pass
 
 
 def _import_tensorboard(
-    logdir: str, project: str | None, directory: str | None, tags: list[str] | None
+    logdir: str,
+    project: str | None,
+    directory: str | None,
+    tags: list[str] | None,
 ) -> None:
     """Import TensorBoard logs and print one line per run.
 
@@ -303,7 +370,10 @@ def _import_tensorboard(
             parts.append(f"{r.hparams} hparams")
 
         if r.ignored:
-            parts.append("skipped " + ", ".join(f"{n} {k}" for k, n in sorted(r.ignored.items())))
+            parts.append(
+                "skipped "
+                + ", ".join(f"{n} {k}" for k, n in sorted(r.ignored.items()))
+            )
 
         print(f"imported  {r.name}: {', '.join(parts)}")
 
@@ -311,7 +381,10 @@ def _import_tensorboard(
 
     if new:
         root = new[0].path.parent.parent
-        print(f"{len(new)} run(s) imported into {root}. View them with: {NAME} up {root.parent}")
+        print(
+            f"{len(new)} run(s) imported into {root}. View them with: {NAME} "
+            f"up {root.parent}"
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -319,16 +392,18 @@ def main(argv: list[str] | None = None) -> None:
 
     Subcommands: `up` (start the viewer), `demo` (write a demo workspace and
     optionally serve it with a live run), `compact` (write `data.parquet` for
-    finished runs), `ls` (list runs, optionally filtered by a query),
-    `rm` (delete runs), `artifact` (add, list and show artifact versions),
-    `merge` (merge one folder of projects into another), `import-tensorboard` (import
+    finished runs), `ls` (list runs, optionally filtered by a query), `rm`
+    (delete runs), `artifact` (add, list and show artifact versions), `merge`
+    (merge one folder of projects into another), `import-tensorboard` (import
     TensorBoard logs) and `version`.
 
     Args:
         argv: Command line arguments without the program name. Defaults to
             `sys.argv[1:]`.
     """
-    parser = argparse.ArgumentParser(prog=NAME, description="Local experiment tracker and viewer.")
+    parser = argparse.ArgumentParser(
+        prog=NAME, description="Local experiment tracker and viewer."
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("up", help="start the viewer on a folder of runs")
@@ -336,7 +411,8 @@ def main(argv: list[str] | None = None) -> None:
         "dir",
         nargs="?",
         default=None,
-        help=f"folder to view (default: ${ENV_PREFIX}_DIR or ./{DEFAULT_ROOT})",
+        help=f"folder to view (default: ${ENV_PREFIX}_DIR or "
+        f"./{DEFAULT_ROOT})",
     )
     p.add_argument(
         "--host",
@@ -355,30 +431,35 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument(
         "--token",
         default=None,
-        help=f"access token (default: ${ENV_PREFIX}_TOKEN, or a random one when --host is "
+        help=f"access token (default: ${ENV_PREFIX}_TOKEN, or a random one "
+        "when --host is "
         "not local); the printed link signs a browser in",
     )
     p.add_argument(
         "--no-token",
         action="store_true",
-        help="serve a non-local --host without a token (anyone who reaches it can use it)",
+        help="serve a non-local --host without a token (anyone who reaches "
+        "it can use it)",
     )
     p.add_argument(
         "--no-share-warning",
         action="store_true",
-        help="on a non-local --host, don't print the warning about plain HTTP and what others "
+        help="on a non-local --host, don't print the warning about plain "
+        "HTTP and what others "
         "can change (the warning for --no-token is always printed)",
     )
     p.add_argument(
         "--edit-artifacts",
         action="store_true",
-        help="allow adding artifact versions (references to paths here, or a run's files) and "
+        help="allow adding artifact versions (references to paths here, or a "
+        "run's files) and "
         "unlinking them",
     )
     p.add_argument(
         "--read-only-reports",
         action="store_true",
-        help="refuse changes to reports, uploads included (for a shared server)",
+        help="refuse changes to reports, uploads included (for a shared "
+        "server)",
     )
     p.add_argument(
         "--read-only-hypotheses",
@@ -389,7 +470,8 @@ def main(argv: list[str] | None = None) -> None:
         "--read-only-directions",
         dest="lock_directions",
         action="store_true",
-        help="refuse saving which way is better for a scalar (directions.json)",
+        help="refuse saving which way is better for a scalar "
+        "(directions.json)",
     )
     p.add_argument(
         "--max-image-mb",
@@ -407,18 +489,30 @@ def main(argv: list[str] | None = None) -> None:
         "--max-audio-mb",
         type=float,
         default=50,
-        help="size limit of an audio file uploaded into a report (default: 50)",
+        help="size limit of an audio file uploaded into a report (default: "
+        "50)",
     )
 
     p = sub.add_parser(
-        "demo", help="write a demo workspace (and optionally start the viewer with a live run)"
+        "demo",
+        help="write a demo workspace (and optionally start the viewer with "
+        "a live run)",
     )
     p.add_argument("dir", nargs="?", default="demo-runs")
-    p.add_argument("--up", action="store_true", help="start the viewer and keep a live run logging")
     p.add_argument(
-        "--port", type=int, default=DEFAULT_PORT, help=f"as for up (default: {DEFAULT_PORT})"
+        "--up",
+        action="store_true",
+        help="start the viewer and keep a live run logging",
     )
-    p.add_argument("--open", action="store_true", help="with --up, open a browser tab")
+    p.add_argument(
+        "--port",
+        type=int,
+        default=DEFAULT_PORT,
+        help=f"as for up (default: {DEFAULT_PORT})",
+    )
+    p.add_argument(
+        "--open", action="store_true", help="with --up, open a browser tab"
+    )
     p.add_argument("--edit-artifacts", action="store_true", help="as for up")
 
     p = sub.add_parser("compact", help="write data.parquet for finished runs")
@@ -426,10 +520,13 @@ def main(argv: list[str] | None = None) -> None:
         "dir",
         nargs="?",
         default=None,
-        help=f"folder of runs (default: ${ENV_PREFIX}_DIR or ./{DEFAULT_ROOT})",
+        help=f"folder of runs (default: ${ENV_PREFIX}_DIR or "
+        f"./{DEFAULT_ROOT})",
     )
     p.add_argument(
-        "--include-running", action="store_true", help="also compact runs that look still running"
+        "--include-running",
+        action="store_true",
+        help="also compact runs that look still running",
     )
 
     p = sub.add_parser("ls", help="list runs, optionally filtered by a query")
@@ -437,73 +534,109 @@ def main(argv: list[str] | None = None) -> None:
         "dir",
         nargs="?",
         default=None,
-        help=f"folder of runs (default: ${ENV_PREFIX}_DIR or ./{DEFAULT_ROOT})",
+        help=f"folder of runs (default: ${ENV_PREFIX}_DIR or "
+        f"./{DEFAULT_ROOT})",
     )
     p.add_argument(
         "-q",
         "--query",
         default="",
-        help="only runs that match, as in the viewer's query bar: status = finished, "
+        help="only runs that match, as in the viewer's query bar: status = "
+        "finished, "
         'tags has "sweep", train/loss.min < 2.3',
     )
 
     p = sub.add_parser(
         "import-tensorboard",
         help="import TensorBoard logs (events.out.tfevents.*) as runs",
-        description="Import every folder of TensorBoard event files under LOGDIR as a run. "
-        "Scalars, images, audio, text and hyperparameters are kept; histograms and other "
+        description="Import every folder of TensorBoard event files under "
+        "LOGDIR as a run. "
+        "Scalars, images, audio, text and hyperparameters are kept; "
+        "histograms and other "
         "plugins are skipped. Runs imported before are left unchanged.",
     )
-    p.add_argument("logdir", help="the folder you would pass to tensorboard --logdir")
-    p.add_argument("-p", "--project", help="project to import into (default: LOGDIR's name)")
+    p.add_argument(
+        "logdir", help="the folder you would pass to tensorboard --logdir"
+    )
+    p.add_argument(
+        "-p",
+        "--project",
+        help="project to import into (default: LOGDIR's name)",
+    )
     p.add_argument(
         "--dir",
         default=None,
-        help=f"root folder for projects (default: ${ENV_PREFIX}_DIR or ./{DEFAULT_ROOT})",
+        help=f"root folder for projects (default: ${ENV_PREFIX}_DIR or "
+        f"./{DEFAULT_ROOT})",
     )
     p.add_argument(
         "--tag",
         action="append",
         dest="tags",
         metavar="TAG",
-        help="tag for the imported runs; repeat for several (default: tensorboard)",
+        help="tag for the imported runs; repeat for several (default: "
+        "tensorboard)",
     )
 
     p = sub.add_parser(
         "merge",
-        help="merge the projects of one folder into another (shows the plan and asks first)",
-        description="Copy into DEST the runs, artifact versions, reports, views, collections and "
-        "project settings of SRC that DEST lacks. Projects are matched by their path, so give two "
-        "roots or two project folders. The full plan is shown and nothing is written until you "
+        help="merge the projects of one folder into another (shows the plan "
+        "and asks first)",
+        description="Copy into DEST the runs, artifact versions, reports, "
+        "views, collections and "
+        "project settings of SRC that DEST lacks. Projects are matched by "
+        "their path, so give two "
+        "roots or two project folders. The full plan is shown and nothing is "
+        "written until you "
         "confirm. Nothing is overwritten or deleted.",
     )
     p.add_argument("src", help="folder to merge from")
     p.add_argument("dest", help="folder to merge into")
-    p.add_argument("-p", "--project", help="only this project (its path inside SRC)")
-    p.add_argument("--dry-run", action="store_true", help="show the plan and exit (1 if conflicts)")
-    p.add_argument("-y", "--yes", action="store_true", help="apply without asking")
-    p.add_argument("-v", "--verbose", action="store_true", help="list every item")
-    p.add_argument("--json", action="store_true", help="print the plan as JSON")
     p.add_argument(
-        "--include-running", action="store_true", help="also copy runs still logging in SRC"
+        "-p", "--project", help="only this project (its path inside SRC)"
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show the plan and exit (1 if conflicts)",
+    )
+    p.add_argument(
+        "-y", "--yes", action="store_true", help="apply without asking"
+    )
+    p.add_argument(
+        "-v", "--verbose", action="store_true", help="list every item"
+    )
+    p.add_argument(
+        "--json", action="store_true", help="print the plan as JSON"
+    )
+    p.add_argument(
+        "--include-running",
+        action="store_true",
+        help="also copy runs still logging in SRC",
     )
 
     p = sub.add_parser(
         "rm",
         help="delete runs chosen by a query or id (lists them and asks first)",
-        description="Delete the runs under DIR that match the query and/or are named with --run. "
-        "The runs are listed with their sizes and nothing is deleted until you confirm. Running "
-        "runs are skipped unless --include-running; artifact versions they produced are kept. "
+        description="Delete the runs under DIR that match the query and/or "
+        "are named with --run. "
+        "The runs are listed with their sizes and nothing is deleted until "
+        "you confirm. Running "
+        "runs are skipped unless --include-running; artifact versions they "
+        "produced are kept. "
         "To hide runs without deleting them, archive them in the viewer.",
     )
     p.add_argument(
         "dir",
         nargs="?",
         default=None,
-        help=f"folder of projects, a project or a run (default: ${ENV_PREFIX}_DIR or "
+        help="folder of projects, a project or a run (default: "
+        f"${ENV_PREFIX}_DIR or "
         f"./{DEFAULT_ROOT})",
     )
-    p.add_argument("-q", "--query", default="", help="runs to delete, as in ls")
+    p.add_argument(
+        "-q", "--query", default="", help="runs to delete, as in ls"
+    )
     p.add_argument(
         "--run",
         action="append",
@@ -511,13 +644,22 @@ def main(argv: list[str] | None = None) -> None:
         metavar="ID",
         help="a run id or name; repeat for several",
     )
-    p.add_argument("--dry-run", action="store_true", help="list the runs and exit")
-    p.add_argument("-y", "--yes", action="store_true", help="delete without asking")
-    p.add_argument("--include-running", action="store_true", help="also delete runs still logging")
+    p.add_argument(
+        "--dry-run", action="store_true", help="list the runs and exit"
+    )
+    p.add_argument(
+        "-y", "--yes", action="store_true", help="delete without asking"
+    )
+    p.add_argument(
+        "--include-running",
+        action="store_true",
+        help="also delete runs still logging",
+    )
     p.add_argument(
         "--force",
         action="store_true",
-        help="also delete runs whose files artifact versions reference (those versions lose them)",
+        help="also delete runs whose files artifact versions reference "
+        "(those versions lose them)",
     )
 
     from . import _artifact_cli
@@ -585,8 +727,12 @@ def main(argv: list[str] | None = None) -> None:
 
         where = Path(args.dir).resolve()
 
-        if is_demo(where):  # written before: open it rather than add 31 more runs
-            print(f"Opening the demo in {where} (delete the folder for a fresh one)")
+        # written before: open it rather than add 31 more runs
+        if is_demo(where):
+            print(
+                f"Opening the demo in {where} (delete the folder for a fresh "
+                "one)"
+            )
         else:
             print(f"Writing demo runs to {where}")
             t0 = time.perf_counter()
@@ -595,7 +741,9 @@ def main(argv: list[str] | None = None) -> None:
 
         if args.up:
             stop = threading.Event()
-            threading.Thread(target=live, args=(args.dir, stop), daemon=True).start()
+            threading.Thread(
+                target=live, args=(args.dir, stop), daemon=True
+            ).start()
 
             try:
                 up(
@@ -620,7 +768,10 @@ def main(argv: list[str] | None = None) -> None:
         for _, path in find_runs(Path(args.dir or _default_dir())):
             meta = _fs.read_json(path / "run.json", {})
 
-            if effective_status(meta) == "running" and not args.include_running:
+            if (
+                effective_status(meta) == "running"
+                and not args.include_running
+            ):
                 continue
 
             if RunReader(path).parquet is not None:
@@ -649,7 +800,9 @@ def main(argv: list[str] | None = None) -> None:
         for project, path in find_runs(root):
             meta = read_meta(path) or {}
             ann = _fs.read_json(path / "annotations.json", {}) or {}
-            records.append(make_record(path.name, project, path.name, meta, ann))
+            records.append(
+                make_record(path.name, project, path.name, meta, ann)
+            )
 
         for r in query.apply(records):
             print(f"{r['status']:<9} {r['project']:<20} {r['id']}")

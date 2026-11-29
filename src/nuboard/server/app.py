@@ -39,7 +39,7 @@ from ..reports import (
     MAX_TEXT_BYTES,
 )
 from .auth import Guard
-from .common import JSON, _NotFound
+from .common import JSON, _NotFoundError
 from .context import Context
 from .data import Store, path_inside
 from .routes import artifacts, media, projects, reports, runs, select
@@ -62,8 +62,9 @@ class Hub:
         self.store = store
         self.queues: set[asyncio.Queue[str]] = set()
         self._task: asyncio.Task[None] | None = None
-        # Project files watched for changes, announced as a `directions` event: a function that
-        # returns their signature (set by `create_app`, which knows the project folders).
+        # Project files watched for changes, announced as a `directions` event:
+        # a function that returns their signature (set by `create_app`, which
+        # knows the project folders).
         self.directions_sig: Callable[[], object] | None = None
         self._directions_last: object = None
 
@@ -73,9 +74,9 @@ class Hub:
         Every 1.5 s, the catalog is refreshed (only running runs, plus a full
         rescan every 8 s) and live runs' logs are checked for growth. Changed
         runs are announced as a `runs` event and grown logs as a `data` event,
-        and a changed `directions.json` in any project (from any viewer, a merge or
-        a hand edit) as a `directions` event. Errors while polling are ignored so
-        the loop keeps running.
+        and a changed `directions.json` in any project (from any viewer, a
+        merge or a hand edit) as a `directions` event. Errors while polling are
+        ignored so the loop keeps running.
         """
         last_full = time.time()
 
@@ -91,14 +92,20 @@ class Hub:
                 last_full = time.time()
 
             try:
-                changed = await run_in_threadpool(self.store.catalog.refresh, full)
+                changed = await run_in_threadpool(
+                    self.store.catalog.refresh, full
+                )
                 grown = await run_in_threadpool(self.store.grown_logs)
             except Exception:  # pragma: no cover - keep the loop alive
                 continue
 
             if changed:
                 self._send(
-                    "runs", {"changed": sorted(changed), "version": self.store.catalog.version}
+                    "runs",
+                    {
+                        "changed": sorted(changed),
+                        "version": self.store.catalog.version,
+                    },
                 )
 
             if grown:
@@ -107,7 +114,7 @@ class Hub:
             await self._check_directions()
 
     async def _check_directions(self) -> None:
-        """Send a `directions` event when a watched `directions.json` changed since last time."""
+        """Send a `directions` event when a `directions.json` changed."""
 
         if self.directions_sig is None:
             return
@@ -123,7 +130,7 @@ class Hub:
         self._directions_last = sig
 
     def _send(self, event: str, data: dict[str, Any]) -> None:
-        """Queue an SSE message with the given event name and JSON data for every client."""
+        """Queue an SSE message with this event name and data for all."""
         msg = f"event: {event}\ndata: {json.dumps(data)}\n\n"
 
         for q in list(self.queues):
@@ -154,25 +161,30 @@ def create_app(
 
     Args:
         root: Folder holding the runs.
-        cache_dir: Folder for the catalog cache, or None for the catalog's default.
-        allowed_hosts: Accepted `Host` header values, or None to accept any host.
-        token: Access token every request must carry (see `auth.Guard`), or None
-            for an open viewer.
+        cache_dir: Folder for the catalog cache, or None for the catalog's
+            default.
+        allowed_hosts: Accepted `Host` header values, or None to accept any
+            host.
+        token: Access token every request must carry (see `auth.Guard`), or
+            None for an open viewer.
         local_only: The viewer is for this computer only (loopback, no token):
-            refuse requests that came through a proxy or tunnel (see `auth.Guard`).
+            refuse requests that came through a proxy or tunnel (see
+            `auth.Guard`).
         edit_artifacts: Allow adding artifact versions (as references to paths
             on this machine, or from a run's files by copy or reference) and
-            unlinking and restoring them. Without it those requests are refused.
+            unlinking and restoring them. Without it those requests are
+            refused.
         read_only_reports: Refuse every change to reports: saving, snapshots
             and uploads, as on a shared server.
         read_only_hypotheses: Refuse every change to hypothesis boards.
-        lock_directions: Refuse changes to which way is better (`directions.json`); views can still
-            flip a direction for themselves.
+        lock_directions: Refuse changes to which way is better
+            (`directions.json`); views can still flip a direction for
+            themselves.
         max_image_bytes: Size limit of an image uploaded into a report.
         max_text_bytes: Size limit of a text file uploaded into a report.
         max_audio_bytes: Size limit of an audio file uploaded into a report.
-        frame_ancestors: Origins besides the viewer's own that may show its pages
-            in a frame, as CSP `frame-ancestors` sources (such as
+        frame_ancestors: Origins besides the viewer's own that may show its
+            pages in a frame, as CSP `frame-ancestors` sources (such as
             `http://localhost:*` for a notebook). Empty, no other site can.
 
     Returns:
@@ -180,7 +192,8 @@ def create_app(
     """
     framing = _framing(frame_ancestors)
     catalog = Catalog(root, cache=cache_dir)
-    # names this server process in `hello`: the catalog version restarts from 0 with it
+    # names this server process in `hello`: the catalog version restarts from 0
+    # with it
     server_id = secrets.token_hex(8)
     catalog.refresh()
     store = Store(catalog)
@@ -199,7 +212,7 @@ def create_app(
     hub = Hub(store)
 
     def directions_sig() -> tuple[tuple[str, int], ...]:
-        """The modification time of every project's `directions.json` (0 when it has none)."""
+        """The mtime of every project's `directions.json` (0 if none)."""
         out = []
 
         for p in catalog.projects():
@@ -216,7 +229,7 @@ def create_app(
     hub.directions_sig = directions_sig
 
     async def stream(request: Request) -> Response:
-        """Return a server-sent event stream: `hello`, then `runs` and `data` change events.
+        """Return an SSE stream: `hello`, then `runs` and `data` changes.
 
         A keep-alive comment is sent after 15 s without events. The stream ends
         when the server shuts down, so Ctrl+C does not wait for open tabs.
@@ -228,12 +241,15 @@ def create_app(
             """Yield the SSE messages for this client until it disconnects."""
 
             try:
-                hello = json.dumps({"version": catalog.version, "server": server_id})
+                hello = json.dumps(
+                    {"version": catalog.version, "server": server_id}
+                )
                 yield f"retry: 3000\nevent: hello\ndata: {hello}\n\n"
 
                 idle = 0.0
 
-                # Checked twice a second, so the server can stop while a tab is open
+                # Checked twice a second, so the server can stop while a tab is
+                # open
                 while not request.app.state.stopping():
                     try:
                         yield await asyncio.wait_for(queue.get(), timeout=0.5)
@@ -254,21 +270,25 @@ def create_app(
         )
 
     async def index(request: Request) -> Response:
-        """Return the frontend's `index.html`, or a 503 page if the frontend is not built."""
+        """Return the frontend's `index.html`, or a 503 page if not built."""
         page = STATIC / "index.html"
 
         if not page.exists():
             return HTMLResponse(
-                f"<h1>{NAME}</h1><p>The frontend is not built. Run <code>pnpm install</code> and"
-                " <code>pnpm build</code> in <code>frontend/</code>, or install a wheel.</p>",
+                f"<h1>{NAME}</h1><p>The frontend is not built. Run "
+                "<code>pnpm install</code> and"
+                " <code>pnpm build</code> in <code>frontend/</code>, or "
+                "install a wheel.</p>",
                 503,
                 headers=framing,
             )
 
-        return FileResponse(page, headers={"Cache-Control": "no-cache", **framing})
+        return FileResponse(
+            page, headers={"Cache-Control": "no-cache", **framing}
+        )
 
     async def static_file(request: Request) -> Response:
-        """Return a built frontend file, or `index.html` for any other path (client routing)."""
+        """Return a built frontend file, or `index.html` (client routing)."""
         target = path_inside(STATIC, request.path_params["path"])
 
         if target is not None and target.is_file():
@@ -286,7 +306,8 @@ def create_app(
         """Run the change poller while the app is up."""
         hub._task = asyncio.create_task(hub.run())
 
-        if edit_artifacts:  # versions abandoned mid-copy by an earlier viewer or script
+        # versions abandoned mid-copy by an earlier viewer or script
+        if edit_artifacts:
 
             def sweep() -> None:
                 for pdir in find_artifact_projects(catalog.root):
@@ -314,7 +335,9 @@ def create_app(
     ]
 
     if (STATIC / "assets").exists():
-        routes.append(Mount("/assets", _SharedAssets(directory=STATIC / "assets")))
+        routes.append(
+            Mount("/assets", _SharedAssets(directory=STATIC / "assets"))
+        )
 
     routes.append(Route("/{path:path}", static_file))
     middleware = [
@@ -323,28 +346,36 @@ def create_app(
     ]
 
     if allowed_hosts:
-        middleware.insert(0, Middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts))
+        middleware.insert(
+            0, Middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+        )
 
     app = Starlette(
         routes=routes,
         middleware=middleware,
         lifespan=lifespan,
-        exception_handlers={_NotFound: not_found},
+        exception_handlers={_NotFoundError: not_found},
     )
     app.state.store = store
-    app.state.stopping = lambda: False  # `up` replaces it with the server's shutdown flag
+    # `up` replaces it with the server's shutdown flag
+    app.state.stopping = lambda: False
     return app
 
 
-# Pages of the viewer can only be framed by the viewer, so another site cannot overlay them
-_NO_FRAMING = {"X-Frame-Options": "SAMEORIGIN", "Content-Security-Policy": "frame-ancestors 'self'"}
+# Pages of the viewer can only be framed by the viewer, so another site cannot
+# overlay them
+_NO_FRAMING = {
+    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self'",
+}
 
 
 def _framing(ancestors: Sequence[str]) -> dict[str, str]:
-    """The headers that say who may frame a page: the viewer, and `ancestors` if any.
+    """The headers saying who may frame a page: viewer, `ancestors`.
 
     Raises:
-        ValueError: If a source holds a character that would end the header's value.
+        ValueError: If a source holds a character that would end the header's
+            value.
     """
 
     if not ancestors:
@@ -354,15 +385,19 @@ def _framing(ancestors: Sequence[str]) -> dict[str, str]:
         if not source or any(c in source for c in " ;,'\"\r\n"):
             raise ValueError(f"not a frame-ancestors source: {source!r}")
 
-    # X-Frame-Options cannot list origins, so it is left out; CSP takes precedence anyway
-    return {"Content-Security-Policy": "frame-ancestors 'self' " + " ".join(ancestors)}
+    # X-Frame-Options cannot list origins, so it is left out; CSP takes
+    # precedence anyway
+    return {
+        "Content-Security-Policy": "frame-ancestors 'self' "
+        + " ".join(ancestors)
+    }
 
 
 class _SharedAssets(StaticFiles):
-    """Built JS/CSS, readable from the sandboxed figure frame (opaque origin)."""
+    """Built JS/CSS, readable from the sandboxed figure frame."""
 
     def file_response(self, *args: Any, **kwargs: Any) -> Response:
-        """Return the file response with `Access-Control-Allow-Origin: *` added."""
+        """Return the file response with `Access-Control-Allow-Origin: *`."""
         response = super().file_response(*args, **kwargs)
         response.headers["Access-Control-Allow-Origin"] = "*"
         return response

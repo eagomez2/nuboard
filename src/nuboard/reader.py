@@ -1,6 +1,7 @@
-"""Read run folders: incremental event-log decoding with NumPy, or compacted Parquet.
+"""Read run folders: incremental event logs with NumPy, or Parquet.
 
-Requires NumPy (installed with the `viewer` extra). Parquet support needs PyArrow.
+Requires NumPy (installed with the `viewer` extra). Parquet support needs
+PyArrow.
 """
 
 from __future__ import annotations
@@ -21,7 +22,8 @@ from . import _format as fmt
 from .jobs import read_meta
 
 _LOG_RE = re.compile(r"^events\.r(\d+)\.s(\d+)\.log$")
-Series = tuple[np.ndarray, np.ndarray, np.ndarray]  # steps (i8), times (f8), values (f8)
+# steps (i8), times (f8), values (f8)
+Series = tuple[np.ndarray, np.ndarray, np.ndarray]
 _PQ_COLUMNS = ("rank", "step", "time", "value", "vmin", "vmax")
 _EMPTY: Series = (np.empty(0, "i8"), np.empty(0, "f8"), np.empty(0, "f8"))
 
@@ -57,8 +59,8 @@ class MediaEntry:
         length: Length in bytes.
         meta: Metadata, including `mime`.
         rank: Process rank whose pack holds the bytes.
-        pack: File name of the pack: `media.r<rank>.pack`, or for a helper job's
-            session `media.r<rank>.s<session>.pack`.
+        pack: File name of the pack: `media.r<rank>.pack`, or for a helper
+            job's session `media.r<rank>.s<session>.pack`.
         session: Session of the event log that indexes the item.
         seq: Position of the item among the media frames of that log.
     """
@@ -86,7 +88,7 @@ class MediaEntry:
 
 
 MEDIA_UID_SESSION = 1_000_000_000
-"""`MediaEntry.uid` is `session * MEDIA_UID_SESSION + seq`, safe in JavaScript up to session 9e6."""
+"""`MediaEntry.uid` is `session * MEDIA_UID_SESSION + seq`."""
 
 
 def latest_sessions(entries: list[Any]) -> list[Any]:
@@ -108,7 +110,8 @@ def latest_sessions(entries: list[Any]) -> list[Any]:
         k = (e.key, e.session)
         first[k] = min(first.get(k, e.step), e.step)
 
-    cut: dict[tuple[str, int], float] = {}  # (key, session) -> first step of any later session
+    # (key, session) -> first step of any later session
+    cut: dict[tuple[str, int], float] = {}
     by_key: dict[str, list[tuple[int, int]]] = {}
 
     for (key, session), step in first.items():
@@ -143,7 +146,9 @@ class LogFile:
         self.session = int(m.group(2)) if m else 0
         self.offset = 0
         self.names: dict[int, str] = {}
-        self._chunks: list[tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = []
+        self._chunks: list[
+            tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]
+        ] = []
         self.texts: list[TextEntry] = []
         self.media: list[MediaEntry] = []
         self.heartbeat: float | None = None
@@ -216,12 +221,19 @@ class LogFile:
             elif kind == fmt.TEXT:
                 key, step, t, text = fmt.decode_text(payload)
                 self.texts.append(
-                    TextEntry(self.names.get(key, str(key)), step, t, text, self.session)
+                    TextEntry(
+                        self.names.get(key, str(key)),
+                        step,
+                        t,
+                        text,
+                        self.session,
+                    )
                 )
             elif kind == fmt.MEDIA:
                 key, step, t, off, length, meta = fmt.decode_media(payload)
 
-                if not self._pack:  # a helper job's session has a pack of its own
+                # a helper job's session has a pack of its own
+                if not self._pack:
                     own = f"media.r{self.rank}.s{self.session}.pack"
                     has_own = (self.path.parent / own).exists()
                     self._pack = own if has_own else f"media.r{self.rank}.pack"
@@ -253,7 +265,7 @@ class LogFile:
         return changed
 
     def series(self) -> dict[str, Series]:
-        """Return all scalars in this file, split per metric (cached until new data).
+        """Return all scalars in this file per metric (cached until new data).
 
         Returns:
             `{metric: (steps, times, values)}`, each in log order.
@@ -263,13 +275,21 @@ class LogFile:
             out: dict[str, Series] = {}
 
             if self._chunks:
-                if len(self._chunks) > 1:  # consolidate so later calls stay cheap
-                    self._chunks = [tuple(np.concatenate(c) for c in zip(*self._chunks))]  # type: ignore[misc]
+                # consolidate so later calls stay cheap
+                if len(self._chunks) > 1:
+                    cols = zip(*self._chunks)
+                    joined = tuple(np.concatenate(c) for c in cols)
+                    self._chunks = [joined]  # type: ignore[list-item]
 
                 ids, steps, times, values = self._chunks[0]
                 top = int(ids.max()) if len(ids) else 0
-                small = ids.astype("u1" if top < 256 else "u2") if top < 65536 else ids
-                order = np.argsort(small, kind="stable")  # radix sort for small dtypes
+                small = (
+                    ids.astype("u1" if top < 256 else "u2")
+                    if top < 65536
+                    else ids
+                )
+                # radix sort for small dtypes
+                order = np.argsort(small, kind="stable")
                 ids_sorted = ids[order]
                 bounds = np.flatnonzero(np.diff(ids_sorted)) + 1
                 starts = np.concatenate(([0], bounds))
@@ -277,7 +297,9 @@ class LogFile:
 
                 for a, b in zip(starts, ends):
                     idx = order[a:b]
-                    name = self.names.get(int(ids_sorted[a]), str(int(ids_sorted[a])))
+                    name = self.names.get(
+                        int(ids_sorted[a]), str(int(ids_sorted[a]))
+                    )
                     out[name] = (steps[idx], times[idx], values[idx])
 
             self._series = out
@@ -286,7 +308,7 @@ class LogFile:
 
 
 def merge_sessions(parts: list[Series]) -> Series:
-    """Combine one metric's sessions in order; a later session wins from its first step.
+    """Combine a metric's sessions; a later one wins from its first step.
 
     Points of earlier sessions at or after a later session's first step are
     dropped (as after resuming from a checkpoint). The result is sorted by
@@ -342,7 +364,7 @@ def align(steps: np.ndarray, at: np.ndarray, values: np.ndarray) -> np.ndarray:
 
 
 class _LevelCache:
-    """A thread-safe LRU of decoded zoom levels, bounded by their total size in bytes.
+    """A thread-safe LRU of decoded zoom levels, bounded in bytes.
 
     Charts of a compacted run read the same levels again on every refresh and
     zoom; decoding them once saves the Parquet read and the Arrow conversion.
@@ -353,7 +375,9 @@ class _LevelCache:
     def __init__(self, budget: int) -> None:
         self.budget = budget
         self.size = 0
-        self._items: OrderedDict[tuple, tuple[tuple[np.ndarray, ...], int]] = OrderedDict()
+        self._items: OrderedDict[tuple, tuple[tuple[np.ndarray, ...], int]] = (
+            OrderedDict()
+        )
         self._lock = threading.Lock()
 
     def get(self, key: tuple) -> tuple[np.ndarray, ...] | None:
@@ -366,8 +390,11 @@ class _LevelCache:
             self._items.move_to_end(key)
             return item[0]
 
-    def put(self, key: tuple, value: tuple[np.ndarray, ...], nbytes: int) -> None:
-        if nbytes > self.budget // 4:  # one huge level would flush everything else
+    def put(
+        self, key: tuple, value: tuple[np.ndarray, ...], nbytes: int
+    ) -> None:
+        # one huge level would flush everything else
+        if nbytes > self.budget // 4:
             return
 
         with self._lock:
@@ -394,7 +421,8 @@ class ParquetData:
 
     The footer is read once; the file itself is opened for each read and closed
     right after, so no handle stays open between reads (on Windows an open file
-    cannot be replaced, which a new compaction of the run needs). Needs PyArrow.
+    cannot be replaced, which a new compaction of the run needs). Needs
+    PyArrow.
 
     Args:
         path: The `data.parquet` file.
@@ -409,24 +437,31 @@ class ParquetData:
         self._footer = pq.read_metadata(path)
         meta = self._footer.schema.to_arrow_schema().metadata or {}
         # {metric: [[row_group, rows], ...] indexed by zoom level}
-        self.row_groups: dict[str, list[list[int]]] = json.loads(meta[b"row_groups"])
-        # {metric: [ranks]}; absent in files written before multi-process runs were compacted
+        self.row_groups: dict[str, list[list[int]]] = json.loads(
+            meta[b"row_groups"]
+        )
+        # {metric: [ranks]}; absent in files written before multi-process runs
+        # were compacted
         self.metric_ranks: dict[str, list[int]] | None = (
-            json.loads(meta[b"metric_ranks"]) if b"metric_ranks" in meta else None
+            json.loads(meta[b"metric_ranks"])
+            if b"metric_ranks" in meta
+            else None
         )
 
     def metric_names(self, rank: int | None = None) -> list[str]:
         """Return the names of the metrics in the file, sorted.
 
         Args:
-            rank: Only the metrics this rank logged; None (or a file without the
-                per-rank list) returns every metric.
+            rank: Only the metrics this rank logged; None (or a file without
+                the per-rank list) returns every metric.
         """
 
         if rank is None or self.metric_ranks is None:
             return sorted(self.row_groups)
 
-        return sorted(m for m in self.row_groups if rank in self.metric_ranks.get(m, ()))
+        return sorted(
+            m for m in self.row_groups if rank in self.metric_ranks.get(m, ())
+        )
 
     def levels(self, metric: str) -> list[int]:
         """Return the number of rows at each zoom level of a metric.
@@ -439,7 +474,9 @@ class ParquetData:
         """
         return [n for _, n in self.row_groups.get(metric, [])]
 
-    def read(self, metric: str, level: int = 0, rank: int = 0) -> tuple[np.ndarray, ...]:
+    def read(
+        self, metric: str, level: int = 0, rank: int = 0
+    ) -> tuple[np.ndarray, ...]:
         """Read one metric at one zoom level for one rank.
 
         Args:
@@ -463,7 +500,11 @@ class ParquetData:
         if hit is not None:
             return hit
 
-        table = self._read(lambda f: f.read_row_group(groups[level][0], columns=list(_PQ_COLUMNS)))
+        table = self._read(
+            lambda f: f.read_row_group(
+                groups[level][0], columns=list(_PQ_COLUMNS)
+            )
+        )
 
         ranks = table.column("rank").to_numpy()
         mask = ranks == rank
@@ -486,10 +527,16 @@ class ParquetData:
         """Return the ranks present in the file, sorted."""
 
         if self.metric_ranks is not None:
-            return sorted({r for ranks in self.metric_ranks.values() for r in ranks})
+            return sorted(
+                {r for ranks in self.metric_ranks.values() for r in ranks}
+            )
 
         return sorted(
-            set(self._read(lambda f: f.read(columns=["rank"])).column("rank").to_pylist())
+            set(
+                self._read(lambda f: f.read(columns=["rank"]))
+                .column("rank")
+                .to_pylist()
+            )
         )
 
     def _read(self, read: Any) -> Any:
@@ -501,7 +548,7 @@ class ParquetData:
 
 
 class RunReader:
-    """Everything stored in one run folder, read lazily and refreshed incrementally.
+    """Everything in one run folder, read lazily, refreshed incrementally.
 
     Scalars come from `data.parquet` when it covers every log byte, and from
     the event logs otherwise. Text and media always come from the logs.
@@ -520,7 +567,7 @@ class RunReader:
 
     # -- metadata -----------------------------------------------------------
     def meta(self) -> dict[str, Any]:
-        """Return `run.json` with helper jobs merged in, or an empty dict if it is missing."""
+        """Return `run.json` with helper jobs merged in, or `{}` if missing."""
         return read_meta(self.path) or {}
 
     def _log_paths(self) -> list[Path]:
@@ -541,9 +588,9 @@ class RunReader:
     def parquet(self) -> ParquetData | None:
         """Compacted data, used only if it covers every byte of every log.
 
-        The check runs once, and `refresh` redoes it whenever no usable file was
-        found or a log or `data.parquet` changed since (a resumed run). None if
-        there is no usable `data.parquet`.
+        The check runs once, and `refresh` redoes it whenever no usable file
+        was found or a log or `data.parquet` changed since (a resumed run).
+        None if there is no usable `data.parquet`.
         """
 
         if not self._parquet_checked:
@@ -565,7 +612,7 @@ class RunReader:
         return self._parquet
 
     def _state(self, sizes: dict[str, int] | None = None) -> tuple[Any, ...]:
-        """Return what a usable `data.parquet` depends on: the log sizes and its own stamp."""
+        """Return what a usable `data.parquet` depends on: log sizes, stamp."""
 
         try:
             st = os.stat(self.path / "data.parquet")
@@ -573,15 +620,17 @@ class RunReader:
         except OSError:
             stamp = None
 
-        return tuple(sorted((sizes if sizes is not None else self.log_sizes()).items())), stamp
+        return tuple(
+            sorted((sizes if sizes is not None else self.log_sizes()).items())
+        ), stamp
 
     def refresh(self) -> bool:
         """Read newly appended bytes of every event log, picking up new logs.
 
-        A compacted run whose logs have not been read yet stays unread (text and
-        media are decoded on first use), so this costs one `stat` per log. When a
-        log or `data.parquet` changed since the Parquet file was found usable,
-        it is dropped and checked again.
+        A compacted run whose logs have not been read yet stays unread (text
+        and media are decoded on first use), so this costs one `stat` per log.
+        When a log or `data.parquet` changed since the Parquet file was found
+        usable, it is dropped and checked again.
 
         Returns:
             True if anything changed.
@@ -592,9 +641,11 @@ class RunReader:
 
             if self._parquet_checked:
                 if self._parquet is None:
-                    self._parquet_checked = False  # a compaction may have finished since
+                    # a compaction may have finished since
+                    self._parquet_checked = False
                 elif self._state() != self._parquet_state:
-                    self._parquet_checked = False  # resumed, or compacted again
+                    # resumed, or compacted again
+                    self._parquet_checked = False
                     self._parquet = None
                     changed = True
 
@@ -604,19 +655,21 @@ class RunReader:
             return changed
 
     def _logs_for(self, rank: int) -> list[LogFile]:
-        """Return the logs of one rank in session order, reading them first if none are loaded."""
+        """Return a rank's logs in session order, reading them if needed."""
 
         if not self.logs:
             self._read_logs()
 
         return sorted(
-            (lf for lf in self.logs.values() if lf.rank == rank), key=lambda lf: lf.session
+            (lf for lf in self.logs.values() if lf.rank == rank),
+            key=lambda lf: lf.session,
         )
 
     def _read_logs(self) -> bool:
         """Decode what is new in every event log; return True if anything was.
 
-        Also used for a compacted run, whose logs still hold its text and media.
+        Also used for a compacted run, whose logs still hold its text and
+        media.
         """
         changed = False
 
@@ -674,9 +727,10 @@ class RunReader:
         Args:
             metric: Metric name.
             rank: Process rank.
-            copy: Return arrays of your own, which you may change. False returns
-                the reader's cached arrays without copying: faster, but they must
-                not be changed (they are read-only for a compacted run).
+            copy: Return arrays of your own, which you may change. False
+                returns the reader's cached arrays without copying: faster, but
+                they must not be changed (they are read-only for a compacted
+                run).
 
         Returns:
             `(steps, times, values)`, sorted by step; empty for an unknown
@@ -688,7 +742,10 @@ class RunReader:
         else:
             with self.lock:
                 s, t, v = merge_sessions(
-                    [lf.series().get(metric, _EMPTY) for lf in self._logs_for(rank)]
+                    [
+                        lf.series().get(metric, _EMPTY)
+                        for lf in self._logs_for(rank)
+                    ]
                 )
 
         return (s.copy(), t.copy(), v.copy()) if copy else (s, t, v)
@@ -706,10 +763,15 @@ class RunReader:
         Returns:
             `{metric: (steps, times, values)}`.
         """
-        return {m: self.scalars(m, rank, copy) for m in self.scalar_names(rank, bands)}
+        return {
+            m: self.scalars(m, rank, copy)
+            for m in self.scalar_names(rank, bands)
+        }
 
-    def bounds(self, metric: str, rank: int = 0) -> tuple[np.ndarray, np.ndarray] | None:
-        """Return the band of a metric logged with `low` and `high`, at full resolution.
+    def bounds(
+        self, metric: str, rank: int = 0
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """Return a metric's band logged with `low` and `high`, full detail.
 
         Args:
             metric: Metric name.
@@ -728,22 +790,33 @@ class RunReader:
 
         return align(steps, low[0], low[2]), align(steps, high[0], high[2])
 
-    # -- text and media ---------------------------------------------------------
-    def texts(self, key: str | None = None, rank: int = 0, latest: bool = False) -> list[TextEntry]:
+    # -- text and media
+    # ---------------------------------------------------------
+    def texts(
+        self, key: str | None = None, rank: int = 0, latest: bool = False
+    ) -> list[TextEntry]:
         """Return logged text entries, sorted by step.
 
         Args:
             key: Only return entries with this key; None returns all.
             rank: Process rank.
-            latest: Where a later session logged a key again, leave out the earlier
-                sessions' entries from that step on (see `latest_sessions`), as the
-                viewer shows them. False returns every logged entry.
+            latest: Where a later session logged a key again, leave out the
+                earlier sessions' entries from that step on (see
+                `latest_sessions`), as the viewer shows them. False returns
+                every logged entry.
 
         Returns:
             The text entries.
         """
-        out = [e for lf in self._logs_for(rank) for e in lf.texts if key is None or e.key == key]
-        return sorted(latest_sessions(out) if latest else out, key=lambda e: e.step)
+        out = [
+            e
+            for lf in self._logs_for(rank)
+            for e in lf.texts
+            if key is None or e.key == key
+        ]
+        return sorted(
+            latest_sessions(out) if latest else out, key=lambda e: e.step
+        )
 
     def media(
         self, key: str | None = None, rank: int = 0, latest: bool = False
@@ -753,13 +826,21 @@ class RunReader:
         Args:
             key: Only return entries with this key; None returns all.
             rank: Process rank.
-            latest: As for `texts`: only what the later sessions did not log again.
+            latest: As for `texts`: only what the later sessions did not log
+                again.
 
         Returns:
             The media entries; use `read_media` to get their bytes.
         """
-        out = [e for lf in self._logs_for(rank) for e in lf.media if key is None or e.key == key]
-        return sorted(latest_sessions(out) if latest else out, key=lambda e: e.step)
+        out = [
+            e
+            for lf in self._logs_for(rank)
+            for e in lf.media
+            if key is None or e.key == key
+        ]
+        return sorted(
+            latest_sessions(out) if latest else out, key=lambda e: e.step
+        )
 
     def media_item(self, uid: int, rank: int = 0) -> MediaEntry | None:
         """Return the media entry whose `MediaEntry.uid` is `uid`, or None.
@@ -779,7 +860,9 @@ class RunReader:
 
         return None
 
-    def read_media(self, entry: MediaEntry, start: int = 0, size: int | None = None) -> bytes:
+    def read_media(
+        self, entry: MediaEntry, start: int = 0, size: int | None = None
+    ) -> bytes:
         """Read the bytes of one media entry from its media pack.
 
         Args:
@@ -791,9 +874,15 @@ class RunReader:
             The stored bytes.
         """
         start = max(0, min(start, entry.length))
-        size = entry.length - start if size is None else max(0, min(size, entry.length - start))
+        size = (
+            entry.length - start
+            if size is None
+            else max(0, min(size, entry.length - start))
+        )
 
-        with open(self.path / (entry.pack or f"media.r{entry.rank}.pack"), "rb") as f:
+        with open(
+            self.path / (entry.pack or f"media.r{entry.rank}.pack"), "rb"
+        ) as f:
             f.seek(entry.offset + start)
             return f.read(size)
 

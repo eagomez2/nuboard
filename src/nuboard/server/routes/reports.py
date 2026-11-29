@@ -48,7 +48,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     find_item = ctx.find_item
 
     def reports(request: Request) -> Response:
-        """Return the reports of every project, or of the `project` query parameter."""
+        """Return the reports of every project, or of `project`."""
         want = request.query_params.get("project")
         out = []
 
@@ -59,12 +59,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
             pdir = project_dir(p["name"])
 
             if pdir is not None:
-                out += [{"project": p["name"], **r} for r in report_names(pdir)]
+                out += [
+                    {"project": p["name"], **r} for r in report_names(pdir)
+                ]
 
         return JSON({"reports": out})
 
     def report_file(request: Request) -> Path | None:
-        """Return the file of the report named in the path, or None for an unknown project."""
+        """Return the file of the report in the path, or None."""
         pdir = project_dir(request.path_params["project"])
         return report_path(pdir, request.path_params["name"]) if pdir else None
 
@@ -106,7 +108,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 return item, b""
 
             record = catalog.get(key) or {}
-            item = {**item, "run_name": record.get("name", ref.run_id), "project": project}
+            item = {
+                **item,
+                "run_name": record.get("name", ref.run_id),
+                "project": project,
+            }
             reader = store.fresh_reader(key)
             entry = media_entry(reader, item["index"], 0)
 
@@ -120,10 +126,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
             target = path_inside(path.parent, name)
             return target.read_bytes() if target and target.is_file() else None
 
-        data = export_report(path.read_text(encoding="utf-8"), resolve, path.stem, local)
+        data = export_report(
+            path.read_text(encoding="utf-8"), resolve, path.stem, local
+        )
         disposition = f'attachment; filename="{path.stem}.zip"'
         return Response(
-            data, media_type="application/zip", headers={"Content-Disposition": disposition}
+            data,
+            media_type="application/zip",
+            headers={"Content-Disposition": disposition},
         )
 
     async def report_save(request: Request) -> Response:
@@ -133,18 +143,20 @@ def routes(ctx: Context) -> list[BaseRoute]:
         at the end instead (creating the report if needed), `rename` moves the
         report to a new name and `delete: true` removes it.
 
-        With `base_rev`, the revision the editor started from (`rev` of the last
-        load or save; null for a report that did not exist), a save over a
+        With `base_rev`, the revision the editor started from (`rev` of the
+        last load or save; null for a report that did not exist), a save over a
         report changed or deleted meanwhile is refused with a 409 holding the
-        current `text` and `rev` (`deleted: true` if it is gone), and nothing is
-        written. Without it the text is written as before. A save returns the
-        new `rev`.
+        current `text` and `rev` (`deleted: true` if it is gone), and nothing
+        is written. Without it the text is written as before. A save returns
+        the new `rev`.
         """
 
         if read_only_reports:
             return _read_only()
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -163,14 +175,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
             target = report_path(pdir, str(body["rename"]))
 
             if target.exists() and target != path:
-                return JSON({"error": f"a report named {target.stem} exists"}, status_code=409)
+                return JSON(
+                    {"error": f"a report named {target.stem} exists"},
+                    status_code=409,
+                )
 
             path = target if not path.exists() else path.rename(target)
 
         text = body.get("text")
 
-        if body.get("append"):  # add a block at the end, creating the report if needed
-            old = path.read_text(encoding="utf-8") if path.exists() else f"# {body.get('name')}\n"
+        # add a block at the end, creating the report if needed
+        if body.get("append"):
+            old = (
+                path.read_text(encoding="utf-8")
+                if path.exists()
+                else f"# {body.get('name')}\n"
+            )
             text = f"{old.rstrip()}\n\n{str(body['append']).strip()}\n"
 
         if text is None and path.exists():
@@ -185,7 +205,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                         "error": "the report changed since it was opened",
                         "conflict": True,
                         "deleted": current is None,
-                        "text": path.read_text(encoding="utf-8", errors="replace")
+                        "text": path.read_text(
+                            encoding="utf-8", errors="replace"
+                        )
                         if current is not None
                         else "",
                         "rev": current,
@@ -197,17 +219,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"saved": saved.stem, "rev": report_rev(saved)})
 
     def report_asset(request: Request) -> Response:
-        """Serve a report-local file, such as a chart snapshot in `reports/files/`."""
+        """Serve a report-local file, such as a chart snapshot."""
         pdir = project_dir(request.path_params["project"])
         target = (
-            path_inside(pdir / "reports" / "files", request.path_params["file"]) if pdir else None
+            path_inside(
+                pdir / "reports" / "files", request.path_params["file"]
+            )
+            if pdir
+            else None
         )
 
         if target is None or not target.is_file():
             return JSON({"error": "not found"}, status_code=404)
 
-        # The type comes from a fixed list, never from sniffing; text and unknown files are
-        # downloads, and an SVG opened on its own runs nothing, whatever the file holds
+        # The type comes from a fixed list, never from sniffing; text and
+        # unknown files are downloads, and an SVG opened on its own runs
+        # nothing, whatever the file holds
         media_type, download = served_type(target.name)
         return FileResponse(
             target,
@@ -215,24 +242,27 @@ def routes(ctx: Context) -> list[BaseRoute]:
             filename=target.name if download else None,
             content_disposition_type="attachment" if download else "inline",
             headers={
-                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+                "Content-Security-Policy": "default-src 'none'; style-src "
+                "'unsafe-inline'",
                 "X-Content-Type-Options": "nosniff",
             },
         )
 
     async def report_upload(request: Request) -> Response:
-        """Store an image, audio or text file uploaded into a report (see `save_upload`).
+        """Store a file uploaded into a report (see `save_upload`).
 
         The body is the file's bytes, sent as `application/octet-stream`; query
         parameters `project`, `name` (the file's name) and `kind` (`image`,
-        `audio` or `text`). Returns the stored file's `path`, `kind`, `size` and `name`, or
-        an `error` that says why it was refused.
+        `audio` or `text`). Returns the stored file's `path`, `kind`, `size`
+        and `name`, or an `error` that says why it was refused.
         """
 
         if read_only_reports:
             return _read_only()
 
-        if not request.headers.get("content-type", "").startswith("application/octet-stream"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/octet-stream"
+        ):
             return PlainTextResponse("expected application/octet-stream", 415)
 
         pdir = project_dir(request.query_params.get("project", ""))
@@ -242,9 +272,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         kind = request.query_params.get("kind", "")
         name = request.query_params.get("name", "file")
-        limit = {"text": max_text_bytes, "audio": max_audio_bytes}.get(kind, max_image_bytes)
+        limit = {"text": max_text_bytes, "audio": max_audio_bytes}.get(
+            kind, max_image_bytes
+        )
         too_large = JSON(
-            {"error": f"{name} is too large; {kind} files can be at most {limit / 1e6:.0f} MB"},
+            {
+                "error": f"{name} is too large; {kind} files can be at most "
+                f"{limit / 1e6:.0f} MB"
+            },
             status_code=413,
         )
         declared = request.headers.get("content-length", "")
@@ -261,19 +296,23 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 return too_large
 
         try:
-            saved = await run_in_threadpool(save_upload, pdir, bytes(data), name, kind, limit)
+            saved = await run_in_threadpool(
+                save_upload, pdir, bytes(data), name, kind, limit
+            )
         except UploadError as exc:
             return JSON({"error": str(exc)}, status_code=400)
 
         return JSON(saved)
 
     async def report_snapshot(request: Request) -> Response:
-        """Store a chart snapshot (JSON body: `project`, `report`, `png` as a data URL)."""
+        """Store a chart snapshot (`project`, `report`, `png` data URL)."""
 
         if read_only_reports:
             return _read_only()
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()

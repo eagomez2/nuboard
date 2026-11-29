@@ -34,5 +34,9 @@ def test_repository_follows_the_blank_line_rule():
         for d in ("src", "tests", "scripts", "examples", "benchmarks")
         for p in (ROOT / d).rglob("*.py")
     ]
-    offenders = [str(p.relative_to(ROOT)) for p in files if missing(p.read_text(encoding="utf-8"))]
+    offenders = [
+        str(p.relative_to(ROOT))
+        for p in files
+        if missing(p.read_text(encoding="utf-8"))
+    ]
     assert offenders == []

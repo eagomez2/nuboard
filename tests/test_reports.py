@@ -34,7 +34,11 @@ def test_save_and_list_reports(tmp_path):
     save_report(tmp_path, "My findings!", "# Findings\n\ntext\n")
     [info] = report_names(tmp_path)
     assert info["title"] == "Findings"
-    assert (tmp_path / "reports" / f"{info['name']}.md").read_text("utf-8").startswith("# Find")
+    assert (
+        (tmp_path / "reports" / f"{info['name']}.md")
+        .read_text("utf-8")
+        .startswith("# Find")
+    )
 
 
 def test_export_report_bundles_items():
@@ -42,14 +46,27 @@ def test_export_report_bundles_items():
         "# R\n\n![a sample](media:r1/img@3)\n\n![log](media:r1/log@0)\n\n"
         "![fig](media:r1/fig@3)\n\n![gone](media:r2/img@9)\n\n![vad](media:r1/vad@3)\n"
     )
-    wave = {"kind": "figure", "mime": "application/x-nuboard-waveform", "audio_bytes": 4}
-    signals = struct.pack("<4f", 0.5, 1.0, -1.0, 0.25)  # two signals of two samples
+    wave = {
+        "kind": "figure",
+        "mime": "application/x-nuboard-waveform",
+        "audio_bytes": 4,
+    }
+    # two signals of two samples
+    signals = struct.pack("<4f", 0.5, 1.0, -1.0, 0.25)
     items = {
         "img": ({"kind": "image", "mime": "image/png"}, b"PNG"),
         "log": ({"kind": "text", "mime": "text/plain", "text": "hello"}, b""),
-        "fig": ({"kind": "figure", "mime": "application/vnd.plotly.v1+json"}, b"{}"),
+        "fig": (
+            {"kind": "figure", "mime": "application/vnd.plotly.v1+json"},
+            b"{}",
+        ),
         "vad": (
-            {**wave, "signals": ["vad", "gain"], "samples": 2, "run_name": "base"},
+            {
+                **wave,
+                "signals": ["vad", "gain"],
+                "samples": 2,
+                "run_name": "base",
+            },
             b"RIFF" + signals,
         ),
     }
@@ -73,8 +90,12 @@ def test_export_report_bundles_items():
         "signals/vad.npy",
     ]
     assert bundle.read("audio.wav") == b"RIFF"
-    assert bundle.read("signals/vad.npy").endswith(struct.pack("<2f", 0.5, 1.0))
-    assert bundle.read("signals/gain.npy").endswith(struct.pack("<2f", -1.0, 0.25))
+    assert bundle.read("signals/vad.npy").endswith(
+        struct.pack("<2f", 0.5, 1.0)
+    )
+    assert bundle.read("signals/gain.npy").endswith(
+        struct.pack("<2f", -1.0, 0.25)
+    )
     meta = json.loads(bundle.read("metadata.json"))
     assert meta["run"] == {"id": "r1", "name": "base", "project": None}
     assert (meta["key"], meta["step"]) == ("vad", 3)
@@ -83,7 +104,12 @@ def test_export_report_bundles_items():
 def test_fields_are_validated(tmp_path):
     out = clean_fields(
         [
-            {"name": "verdict", "type": "choice", "options": ["keep", "", "drop"], "x": 1},
+            {
+                "name": "verdict",
+                "type": "choice",
+                "options": ["keep", "", "drop"],
+                "x": 1,
+            },
             {"name": "gpu", "type": "number", "unit": "h"},
             {"name": "verdict", "type": "text"},
         ]
@@ -142,9 +168,17 @@ def test_report_saves_refuse_to_overwrite_a_change_made_elsewhere(tmp_path):
     with nb.init("rp", capture_env=False):
         pass
 
-    client = TestClient(create_app(tmp_path / "exp", cache_dir=tmp_path / "cache"))
-    save = lambda **b: client.post("/api/reports", json={"project": "rp", "name": "n", **b})  # noqa: E731
-    first = save(text="# n\n", base_rev=None)  # a new report: nothing there yet
+    client = TestClient(
+        create_app(tmp_path / "exp", cache_dir=tmp_path / "cache")
+    )
+
+    def save(**b):
+        return client.post(
+            "/api/reports", json={"project": "rp", "name": "n", **b}
+        )
+
+    # a new report: nothing there yet
+    first = save(text="# n\n", base_rev=None)
     assert first.status_code == 200
     rev = client.get("/api/reports/rp/n").json()["rev"]
     assert rev == first.json()["rev"]
@@ -158,11 +192,14 @@ def test_report_saves_refuse_to_overwrite_a_change_made_elsewhere(tmp_path):
     body = stale.json()
     assert body["conflict"] is True and body["deleted"] is False
     assert body["text"].endswith("![x](media:r/k@1)\n")
-    assert client.get("/api/reports/rp/n").json()["text"] == body["text"]  # nothing written
+    # nothing written
+    assert client.get("/api/reports/rp/n").json()["text"] == body["text"]
 
-    ok = save(text="# n\nmine, more\n", base_rev=body["rev"])  # resolved: save over theirs
+    # resolved: save over theirs
+    ok = save(text="# n\nmine, more\n", base_rev=body["rev"])
     assert ok.status_code == 200
-    assert save(text="old client\n").status_code == 200  # no base_rev: written as before
+    # no base_rev: written as before
+    assert save(text="old client\n").status_code == 200
 
     save(delete=True)
     gone = save(text="x", base_rev=ok.json()["rev"])

@@ -75,7 +75,8 @@ def test_5000_runs_list_quickly(tmp_path):
     warm = Catalog(tmp_path / "many", cache=tmp_path / "cache")
     warm.refresh()
     assert len(warm.runs()) == 5000
-    assert time.perf_counter() - t0 < 2.0  # 200 ms target on a laptop SSD; CI is slower
+    # 200 ms target on a laptop SSD; CI is slower
+    assert time.perf_counter() - t0 < 2.0
 
 
 def test_stray_files_such_as_ds_store_are_skipped(tmp_path):
@@ -89,7 +90,8 @@ def test_stray_files_such_as_ds_store_are_skipped(tmp_path):
     root = tmp_path / "exp"
 
     for d in [root, *(p for p in root.rglob("*") if p.is_dir())]:
-        (d / ".DS_Store").write_bytes(b"\0Bud1")  # what macOS Finder leaves behind
+        # what macOS Finder leaves behind
+        (d / ".DS_Store").write_bytes(b"\0Bud1")
 
     assert [r for _, r in find_runs(root)] == [run.path.resolve()]
     assert Catalog(root, cache=tmp_path / "cache").refresh() == {run.id}
@@ -103,30 +105,53 @@ def test_stray_files_such_as_ds_store_are_skipped(tmp_path):
 def test_media_count_is_recorded_and_read_without_opening_packs(tmp_path):
     import numpy as np
 
-    scalars = nb.init("a", run_name="scalars", capture_env=False, system_metrics=False)
+    scalars = nb.init(
+        "a", run_name="scalars", capture_env=False, system_metrics=False
+    )
     scalars.add_scalar({"x": 1}, step=0)
     scalars.finish()
-    assert json.loads((scalars.path / "run.json").read_text())["media_count"] == 0
+    assert (
+        json.loads((scalars.path / "run.json").read_text())["media_count"] == 0
+    )
 
-    media = nb.init("a", run_name="media", capture_env=False, system_metrics=False)
+    media = nb.init(
+        "a", run_name="media", capture_env=False, system_metrics=False
+    )
     media.add_text("notes", "hello", step=0)
     media.add_image("img", np.zeros((2, 2, 3), np.uint8), step=0)
     media.finish()
-    assert json.loads((media.path / "run.json").read_text())["media_count"] == 2
+    assert (
+        json.loads((media.path / "run.json").read_text())["media_count"] == 2
+    )
 
-    again = nb.init("a", run_id=media.id, resume="must", capture_env=False, system_metrics=False)
+    again = nb.init(
+        "a",
+        run_id=media.id,
+        resume="must",
+        capture_env=False,
+        system_metrics=False,
+    )
     again.add_text("notes", "more", step=1)
     again.finish()  # a resumed run adds to the count
-    assert json.loads((media.path / "run.json").read_text())["media_count"] == 3
+    assert (
+        json.loads((media.path / "run.json").read_text())["media_count"] == 3
+    )
 
-    ev = nb.init("a", run_id=scalars.id, job="eval", capture_env=False, system_metrics=False)
+    ev = nb.init(
+        "a",
+        run_id=scalars.id,
+        job="eval",
+        capture_env=False,
+        system_metrics=False,
+    )
     ev.add_text("eval/sample", "x", step=0)
     ev.finish()
 
     cat = Catalog(tmp_path / "exp", cache=tmp_path / "cache")
     cat.refresh()
     assert cat.get(media.id)["media_count"] == 3
-    assert cat.get(scalars.id)["media_count"] == 1  # the helper job's media count
+    # the helper job's media count
+    assert cat.get(scalars.id)["media_count"] == 1
 
     # a run.json written by an older version: any media pack counts as media
     for run in (scalars, media):
@@ -171,7 +196,9 @@ def test_project_dir_is_found_from_any_root(tmp_path):
 
 
 def test_a_heartbeat_alone_is_not_a_change(tmp_path):
-    run = nb.init("beat", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "beat", capture_env=False, system_metrics=False, capture_console=False
+    )
     run.add_scalar("loss", 1.0, step=0)
     run.flush()
     run._save_meta()

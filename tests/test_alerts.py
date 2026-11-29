@@ -32,7 +32,11 @@ def test_nonfinite_reports_first_step():
     v[40] = np.inf
     v[60:] = np.nan
     (alert,) = check_series("acc", 1, s, v)
-    assert alert["kind"] == "nonfinite" and alert["step"] == 40 and alert["rank"] == 1
+    assert (
+        alert["kind"] == "nonfinite"
+        and alert["step"] == 40
+        and alert["rank"] == 1
+    )
     assert alert["count"] == 41
 
 

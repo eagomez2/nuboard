@@ -6,9 +6,11 @@ from nuboard.cli import main
 
 
 def make_run(root, name, *, tags=(), data=None, project="proj"):
-    """Log a finished run in `root/project`, optionally adding artifact `corpus`."""
+    """Log a finished run in `root/project`, maybe adding `corpus`."""
 
-    with nb.init(project, dir=root, run_name=name, tags=list(tags), capture_env=False) as run:
+    with nb.init(
+        project, dir=root, run_name=name, tags=list(tags), capture_env=False
+    ) as run:
         run.add_scalar({"loss": 1.0}, step=0)
 
         if data is not None:
@@ -60,7 +62,14 @@ def test_running_runs_are_skipped_unless_asked(tmp_path):
         p = remove.plan(tmp_path, runs=["live"])
         assert not p.targets and len(p.skipped) == 1
         assert "--include-running" in remove.render(p)
-        assert len(remove.plan(tmp_path, runs=["live"], include_running=True).targets) == 1
+        assert (
+            len(
+                remove.plan(
+                    tmp_path, runs=["live"], include_running=True
+                ).targets
+            )
+            == 1
+        )
     finally:
         run.finish()
 
@@ -78,7 +87,8 @@ def test_produced_artifact_versions_are_mentioned_and_kept(tmp_path):
 def test_cli_asks_first_and_dry_run_deletes_nothing(tmp_path, capsys):
     run = make_run(tmp_path, "r")
 
-    for extra, code in ((["--dry-run"], 0), ([], 2)):  # pytest's stdin is not a terminal
+    # pytest's stdin is not a terminal
+    for extra, code in ((["--dry-run"], 0), ([], 2)):
         with pytest.raises(SystemExit) as exc:
             main(["rm", str(tmp_path), "--run", "r", *extra])
 
@@ -103,7 +113,8 @@ def test_a_run_with_open_files_is_set_aside_then_purged(tmp_path, monkeypatch):
     run = make_run(tmp_path, "locked")
     real = remove.shutil.rmtree
 
-    def locked(path, *a, **kw):  # what Windows does while a viewer has a file open
+    # what Windows does while a viewer has a file open
+    def locked(path, *a, **kw):
         if not kw.get("ignore_errors"):
             raise PermissionError("in use")
 
@@ -142,7 +153,10 @@ def test_ls_and_rm_report_a_bad_query_the_same_way(tmp_path, capsys):
             main([cmd, str(tmp_path), "-q", "bogus(("])
 
         assert exc.value.code == 2
-        assert capsys.readouterr().out == "error: expected a comparison after 'bogus'\n"
+        assert (
+            capsys.readouterr().out
+            == "error: expected a comparison after 'bogus'\n"
+        )
 
     main(["ls", str(tmp_path), "-q", "name = r"])
     assert capsys.readouterr().out.split()[0] == "finished"

@@ -6,8 +6,9 @@ r"""Compare nuboard with TensorBoard writers on the costs that matter during tra
 Writers compared: nuboard, tensorboardX and PyTorch's `torch.utils.tensorboard`
 (each one that is installed). Every case runs in a fresh subprocess, so one
 writer's background threads never slow another down, and each case is repeated
-and its median kept. Results go to `docs/assets/benchmarks/vs_tensorboard.json`,
-which the charts of the docs' Benchmarks page read directly.
+and its median kept. Results go to
+`docs/assets/benchmarks/vs_tensorboard.json`, which the charts of the docs'
+Benchmarks page read directly.
 
 Cases:
 
@@ -16,8 +17,8 @@ Cases:
   Python work (so it competes for the GIL with any writer thread) when it logs
   50 scalars every step.
 - `image_ms`: training-thread time to log one 256x256 RGB uint8 image.
-- `write_1m_s`: time to log 1M scalar points (100k steps x 10 metrics) and close
-  the writer, so everything is on disk.
+- `write_1m_s`: time to log 1M scalar points (100k steps x 10 metrics) and
+  close the writer, so everything is on disk.
 - `read_1m_s`: time to read those 1M points back (nuboard's `RunReader` on the
   event log; TensorBoard's `EventAccumulator` keeping every point).
 - `disk_1m_mb`: size on disk of those 1M points.
@@ -44,12 +45,20 @@ OUT = (
     / "vs_tensorboard.json"
 )
 WRITERS = ("nuboard", "tensorboardX", "torch")
-CASES = ("scalars_us", "slowdown_pct", "image_ms", "write_1m_s", "read_1m_s", "disk_1m_mb")
+CASES = (
+    "scalars_us",
+    "slowdown_pct",
+    "image_ms",
+    "write_1m_s",
+    "read_1m_s",
+    "disk_1m_mb",
+)
 REPEAT = {"scalars_us": 3, "slowdown_pct": 3, "image_ms": 3}
 SCALARS = {f"train/m{i:02d}": float(i) for i in range(50)}
 
 
-# -- writers: one small adapter per library ----------------------------------------
+# -- writers: one small adapter per library
+# ----------------------------------------
 class Adapter:
     """Open a writer in `root` and log through one interface."""
 
@@ -111,7 +120,8 @@ def _busy(seconds: float) -> None:
         pass
 
 
-# -- cases --------------------------------------------------------------------------
+# -- cases
+# --------------------------------------------------------------------------
 def case_scalars_us(writer: str, root: Path) -> float:
     """Microseconds on the training thread to log 50 scalars."""
     a = Adapter(writer, root)
@@ -178,7 +188,9 @@ def case_write_1m(writer: str, root: Path) -> dict[str, float]:
 
     a.close()
     write = time.perf_counter() - t0
-    size = sum(p.stat().st_size for p in Path(a.path).rglob("*") if p.is_file())
+    size = sum(
+        p.stat().st_size for p in Path(a.path).rglob("*") if p.is_file()
+    )
     t0 = time.perf_counter()
 
     if writer == "nuboard":
@@ -188,7 +200,9 @@ def case_write_1m(writer: str, root: Path) -> dict[str, float]:
         reader.refresh()
         total = sum(len(v[0]) for v in reader.all_scalars().values())
     else:
-        from tensorboard.backend.event_processing.event_accumulator import EventAccumulator
+        from tensorboard.backend.event_processing.event_accumulator import (
+            EventAccumulator,
+        )
 
         acc = EventAccumulator(str(a.path), size_guidance={"scalars": 0})
         acc.Reload()
@@ -213,15 +227,29 @@ def _one(writer: str, case: str) -> None:
 
 
 def _available(writer: str) -> bool:
-    mod = {"nuboard": "nuboard", "tensorboardX": "tensorboardX", "torch": "torch"}[writer]
-    code = f"import {mod}" + ("; import torch.utils.tensorboard" if writer == "torch" else "")
-    return subprocess.run([sys.executable, "-c", code], capture_output=True).returncode == 0
+    mod = {
+        "nuboard": "nuboard",
+        "tensorboardX": "tensorboardX",
+        "torch": "torch",
+    }[writer]
+    code = f"import {mod}" + (
+        "; import torch.utils.tensorboard" if writer == "torch" else ""
+    )
+    return (
+        subprocess.run(
+            [sys.executable, "-c", code], capture_output=True
+        ).returncode
+        == 0
+    )
 
 
 def _versions() -> dict[str, str]:
     from importlib import metadata
 
-    out = {"python": platform.python_version(), "platform": platform.platform()}
+    out = {
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+    }
 
     for name in ("nuboard", "tensorboardX", "torch", "tensorboard", "numpy"):
         try:
@@ -258,12 +286,21 @@ def main() -> None:
             for key in runs[0]:
                 results[writer][key] = statistics.median(r[key] for r in runs)
 
-            print(writer, case, {k: round(v, 3) for k, v in results[writer].items()}, flush=True)
+            print(
+                writer,
+                case,
+                {k: round(v, 3) for k, v in results[writer].items()},
+                flush=True,
+            )
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(
         json.dumps(
-            {"machine": {**_versions(), "cpus": os.cpu_count()}, "results": results}, indent=2
+            {
+                "machine": {**_versions(), "cpus": os.cpu_count()},
+                "results": results,
+            },
+            indent=2,
         )
         + "\n"
     )

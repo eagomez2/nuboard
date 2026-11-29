@@ -21,13 +21,16 @@ MAGIC = b"RUNLOG\x00\x01"  # 6-byte tag + 2-byte log format version
 HEADER = struct.Struct("<cII")  # kind, payload length, crc32
 
 NAME = b"N"  # metric/key id -> name:   id:u32, name:utf8
-SCALARS = b"S"  # n:u32, metric_id:u32[n], step:i64[n], time:f64[n], value:f64[n]
+# n:u32, metric_id:u32[n], step:i64[n], time:f64[n], value:f64[n]
+SCALARS = b"S"
 HEARTBEAT = b"H"  # time:f64
 TEXT = b"T"  # key_id:u32, step:i64, time:f64, text:utf8
-MEDIA = b"M"  # key_id:u32, step:i64, time:f64, offset:u64, length:u64, meta:utf8 json
+# key_id:u32, step:i64, time:f64, offset:u64, length:u64, meta:utf8 json
+MEDIA = b"M"
 END = b"E"  # time:f64, status:utf8
 
-# A scalar's optional band is stored as two companion scalars named `<key>` plus these suffixes
+# A scalar's optional band is stored as two companion scalars named `<key>`
+# plus these suffixes
 BAND_LOW = "\x1flow"
 BAND_HIGH = "\x1fhigh"
 
@@ -40,7 +43,9 @@ _BIG_ENDIAN = sys.byteorder == "big"
 
 for _code, _size in (("I", 4), ("q", 8), ("d", 8)):
     if array(_code).itemsize != _size:  # pragma: no cover - exotic platforms
-        raise ImportError(f"array({_code!r}) is not {_size} bytes on this platform")
+        raise ImportError(
+            f"array({_code!r}) is not {_size} bytes on this platform"
+        )
 
 
 def frame(kind: bytes, payload: bytes) -> bytes:
@@ -69,7 +74,9 @@ def name_frame(metric_id: int, name: str) -> bytes:
     return frame(NAME, _U32.pack(metric_id) + name.encode("utf-8"))
 
 
-def scalars_frame(ids: array, steps: array, times: array, values: array) -> bytes:
+def scalars_frame(
+    ids: array, steps: array, times: array, values: array
+) -> bytes:
     """Build a `SCALARS` frame from parallel columns of scalar points.
 
     On big-endian platforms the arrays are copied and byte-swapped, so the
@@ -87,13 +94,21 @@ def scalars_frame(ids: array, steps: array, times: array, values: array) -> byte
     n = len(ids)
 
     if _BIG_ENDIAN:  # pragma: no cover
-        ids, steps, times, values = (array(a.typecode, a) for a in (ids, steps, times, values))
+        ids, steps, times, values = (
+            array(a.typecode, a) for a in (ids, steps, times, values)
+        )
 
         for a in (ids, steps, times, values):
             a.byteswap()
 
     payload = b"".join(
-        (_U32.pack(n), ids.tobytes(), steps.tobytes(), times.tobytes(), values.tobytes())
+        (
+            _U32.pack(n),
+            ids.tobytes(),
+            steps.tobytes(),
+            times.tobytes(),
+            values.tobytes(),
+        )
     )
     return frame(SCALARS, payload)
 
@@ -125,7 +140,9 @@ def text_frame(key_id: int, step: int, t: float, text: str) -> bytes:
     return frame(TEXT, _TEXT_HEAD.pack(key_id, step, t) + text.encode("utf-8"))
 
 
-def media_frame(key_id: int, step: int, t: float, offset: int, length: int, meta: str) -> bytes:
+def media_frame(
+    key_id: int, step: int, t: float, offset: int, length: int, meta: str
+) -> bytes:
     """Build a `MEDIA` frame that points at bytes in the media pack.
 
     Args:
@@ -139,7 +156,11 @@ def media_frame(key_id: int, step: int, t: float, offset: int, length: int, meta
     Returns:
         The encoded frame.
     """
-    return frame(MEDIA, _MEDIA_HEAD.pack(key_id, step, t, offset, length) + meta.encode("utf-8"))
+    return frame(
+        MEDIA,
+        _MEDIA_HEAD.pack(key_id, step, t, offset, length)
+        + meta.encode("utf-8"),
+    )
 
 
 def end_frame(t: float, status: str) -> bytes:
@@ -189,7 +210,9 @@ def iter_frames(data: bytes | memoryview, pos: int = 0):
         pos = end
 
 
-def decode_scalars_py(payload: memoryview) -> tuple[array, array, array, array]:
+def decode_scalars_py(
+    payload: memoryview,
+) -> tuple[array, array, array, array]:
     """Decode an `S` payload in pure Python (the viewer uses NumPy instead).
 
     Args:
@@ -252,7 +275,14 @@ def decode_media(payload: memoryview) -> tuple[int, int, float, int, int, str]:
         still a JSON string.
     """
     key, step, t, off, length = _MEDIA_HEAD.unpack_from(payload, 0)
-    return key, step, t, off, length, bytes(payload[_MEDIA_HEAD.size :]).decode("utf-8")
+    return (
+        key,
+        step,
+        t,
+        off,
+        length,
+        bytes(payload[_MEDIA_HEAD.size :]).decode("utf-8"),
+    )
 
 
 def decode_f64(payload: memoryview) -> float:

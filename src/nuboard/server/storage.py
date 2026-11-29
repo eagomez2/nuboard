@@ -31,7 +31,7 @@ RUNS_PER_PROJECT = 200  # largest runs listed per project; the rest are summed
 
 
 def folder_size(path: str, skip: frozenset[str] = frozenset()) -> int:
-    """Return the total size of the files under `path`, without following symlinks.
+    """Return the total size of the files under `path`, no symlinks.
 
     Folders whose path is in `skip` are left out.
     """
@@ -61,7 +61,7 @@ def folder_size(path: str, skip: frozenset[str] = frozenset()) -> int:
 
 
 def run_parts(path: str) -> dict[str, int]:
-    """Split a run folder's size into scalars, media, console, files and other."""
+    """Split a run folder's size into scalars, media, console, ..."""
     parts = {"scalars": 0, "media": 0, "console": 0, "files": 0, "other": 0}
 
     try:
@@ -78,14 +78,24 @@ def run_parts(path: str) -> dict[str, int]:
                         if f.is_dir(follow_symlinks=False)
                         else f.stat(follow_symlinks=False).st_size
                     )
-                    is_console = f.name.startswith("output.") and f.name.endswith(".log")
+                    is_console = f.name.startswith(
+                        "output."
+                    ) and f.name.endswith(".log")
                     parts["console" if is_console else "files"] += size
             elif e.is_dir(follow_symlinks=False):
                 parts["other"] += folder_size(e.path)
             else:
                 size = e.stat(follow_symlinks=False).st_size
-                is_scalars = e.name.startswith("events.") or e.name == "data.parquet"
-                kind = "scalars" if is_scalars else "media" if e.name.startswith("media.") else ""
+                is_scalars = (
+                    e.name.startswith("events.") or e.name == "data.parquet"
+                )
+                kind = (
+                    "scalars"
+                    if is_scalars
+                    else "media"
+                    if e.name.startswith("media.")
+                    else ""
+                )
                 parts[kind or "other"] += size
         except OSError:
             continue
@@ -123,10 +133,14 @@ class Meter:
         self.result: dict[str, Any] | None = _fs.read_json(self._file, None)
 
     def status(self) -> dict[str, Any]:
-        """Return the state, the progress of a walk under way, and the last result."""
+        """Return the state, a walk's progress, and the last result."""
 
         with self._lock:
-            return {"state": self.state, "progress": dict(self.progress), "result": self.result}
+            return {
+                "state": self.state,
+                "progress": dict(self.progress),
+                "result": self.result,
+            }
 
     def start(self) -> None:
         """Start a walk, unless one is under way."""
@@ -140,7 +154,9 @@ class Meter:
             self._stopping = False
             self._go.set()
 
-        threading.Thread(target=self._walk, name="nuboard-storage", daemon=True).start()
+        threading.Thread(
+            target=self._walk, name="nuboard-storage", daemon=True
+        ).start()
 
     def resume(self) -> None:
         """Continue a paused walk."""
@@ -151,20 +167,22 @@ class Meter:
                 self._go.set()
 
     def stop(self) -> None:
-        """End a paused or running walk, keeping what it measured as a partial result."""
+        """End a paused or running walk, keeping a partial result."""
 
         with self._lock:
             self._stopping = True
             self._go.set()
 
     def _walk(self) -> None:
-        """Measure every project and run; pause every `PAUSE_AFTER_S` of work."""
+        """Measure every project and run; pause every `PAUSE_AFTER_S`."""
         began = time.time()
         projects = self._projects()
         runs_by_dir: dict[Path, list[tuple[str, str, Path]]] = {}
 
         for key, name, path in self._runs():
-            runs_by_dir.setdefault(path.parent.parent, []).append((key, name, path))
+            runs_by_dir.setdefault(path.parent.parent, []).append(
+                (key, name, path)
+            )
 
         dirs = {str(p) for _, p in projects}
         units = sum(len(runs_by_dir.get(p, [])) for _, p in projects)
@@ -187,8 +205,12 @@ class Meter:
                 self.progress["bytes"] += size
                 self.progress["seconds"] = round(worked, 1)
 
-                if worked >= PAUSE_AFTER_S * (1 + int(self.progress.get("pauses", 0))):
-                    self.progress["pauses"] = int(self.progress.get("pauses", 0)) + 1
+                if worked >= PAUSE_AFTER_S * (
+                    1 + int(self.progress.get("pauses", 0))
+                ):
+                    self.progress["pauses"] = (
+                        int(self.progress.get("pauses", 0)) + 1
+                    )
                     self.state = "paused"
                     self._go.clear()
 
@@ -207,7 +229,15 @@ class Meter:
                 parts = run_parts(str(path))
                 size = sum(parts.values())
                 run_total += size
-                rows.append({"key": key, "name": name, "id": path.name, "bytes": size, **parts})
+                rows.append(
+                    {
+                        "key": key,
+                        "name": name,
+                        "id": path.name,
+                        "bytes": size,
+                        **parts,
+                    }
+                )
 
                 if not tick(size):
                     partial = True
@@ -215,11 +245,16 @@ class Meter:
 
             art_total = 0
 
-            for name, version, vdir, unlinked in version_folders(pdir) if not partial else []:
+            for name, version, vdir, unlinked in (
+                version_folders(pdir) if not partial else []
+            ):
                 stored = folder_size(str(vdir))
                 manifest = _fs.read_json(vdir / "manifest.json", {}) or {}
                 ref = bool(manifest.get("reference"))
-                referenced = sum(int(f.get("size") or 0) for f in manifest.get("files") or [])
+                referenced = sum(
+                    int(f.get("size") or 0)
+                    for f in manifest.get("files") or []
+                )
                 art_total += stored
                 artifacts.append(
                     {
@@ -238,7 +273,13 @@ class Meter:
                     break
 
             mine = {str(pdir / "runs"), str(pdir / "artifacts")}
-            other = 0 if partial else folder_size(str(pdir), frozenset(dirs - {str(pdir)} | mine))
+            other = (
+                0
+                if partial
+                else folder_size(
+                    str(pdir), frozenset(dirs - {str(pdir)} | mine)
+                )
+            )
             rows.sort(key=lambda r: -r["bytes"])
             rest = rows[RUNS_PER_PROJECT:]
             out.append(
@@ -249,7 +290,10 @@ class Meter:
                     "other_bytes": other,
                     "run_count": len(rows),
                     "runs": rows[:RUNS_PER_PROJECT],
-                    "rest": {"count": len(rest), "bytes": sum(r["bytes"] for r in rest)},
+                    "rest": {
+                        "count": len(rest),
+                        "bytes": sum(r["bytes"] for r in rest),
+                    },
                 }
             )
 
@@ -257,13 +301,17 @@ class Meter:
             "measured_at": time.time(),
             "seconds": round(time.time() - began, 1),
             "partial": partial,
-            "projects": sorted(out, key=lambda p: -(p["runs_bytes"] + p["artifacts_bytes"])),
+            "projects": sorted(
+                out, key=lambda p: -(p["runs_bytes"] + p["artifacts_bytes"])
+            ),
             "artifacts": artifacts,
         }
 
         try:
             self._file.parent.mkdir(parents=True, exist_ok=True)
-            _fs.atomic_write_bytes(self._file, json.dumps(result).encode("utf-8"))
+            _fs.atomic_write_bytes(
+                self._file, json.dumps(result).encode("utf-8")
+            )
         except OSError:
             pass  # kept in memory only
 

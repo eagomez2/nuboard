@@ -16,9 +16,9 @@ Scalars are logged under `system/`:
   `system/gpu{i}/memory_gb`, `system/gpu{i}/memory_percent`,
   `system/gpu{i}/temp_c` and `system/gpu{i}/power_w`; and, from PyTorch,
   `system/torch/cuda_allocated_gb`, `system/torch/cuda_peak_gb`,
-  `system/torch/mps_allocated_gb` and `system/torch/mps_driver_gb`. `i` is
-  the index the script sees, after `CUDA_VISIBLE_DEVICES`; `nb.init`'s `system_devices`
-  picks which devices are sampled.
+  `system/torch/mps_allocated_gb` and `system/torch/mps_driver_gb`. `i` is the
+  index the script sees, after `CUDA_VISIBLE_DEVICES`; `nb.init`'s
+  `system_devices` picks which devices are sampled.
 """
 
 from __future__ import annotations
@@ -38,7 +38,9 @@ from . import _env
 
 GROUPS = ("cpu", "memory", "gpu")
 _GB = 1024**3
-_NVSMI_FIELDS = "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw"
+_NVSMI_FIELDS = (
+    "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw"
+)
 
 
 def parse_groups(value: bool | str | Iterable[str] | None) -> tuple[str, ...]:
@@ -65,7 +67,10 @@ def parse_groups(value: bool | str | Iterable[str] | None) -> tuple[str, ...]:
     unknown = names - set(GROUPS)
 
     if unknown:
-        raise ValueError(f"unknown system_metrics groups {sorted(unknown)}; use {list(GROUPS)}")
+        raise ValueError(
+            f"unknown system_metrics groups {sorted(unknown)}; use "
+            f"{list(GROUPS)}"
+        )
 
     return tuple(g for g in GROUPS if g in names)
 
@@ -75,8 +80,8 @@ class GpuChoice:
     """The devices whose use the `gpu` group samples.
 
     Attributes:
-        cuda: The logical index `i` (as in `cuda:i`) of each NVIDIA GPU to sample,
-            by GPU UUID.
+        cuda: The logical index `i` (as in `cuda:i`) of each NVIDIA GPU to
+            sample, by GPU UUID.
         torch_cuda: Sample PyTorch's CUDA allocator.
         mps: Sample PyTorch's MPS allocator.
     """
@@ -95,7 +100,8 @@ def choose_gpus(value: Any = None) -> GpuChoice:
     Args:
         value: None or `"all"` for every GPU the process can use, or a device
             name or a list of them: `"cuda:0"`, `"cuda"` (which is `cuda:0`),
-            `"mps"`, or anything whose `str()` is one, such as a `torch.device`.
+            `"mps"`, or anything whose `str()` is one, such as a
+            `torch.device`.
 
     Returns:
         The chosen devices. CUDA indices are those the script sees, after
@@ -109,7 +115,8 @@ def choose_gpus(value: Any = None) -> GpuChoice:
 
     if not items:
         raise ValueError(
-            "system_devices is empty; pass device names such as 'cuda:0' or 'mps', or 'all'"
+            "system_devices is empty; pass device names such as 'cuda:0' or "
+            "'mps', or 'all'"
         )
 
     names = ["all" if v is None else str(v).strip().lower() for v in items]
@@ -126,29 +133,37 @@ def choose_gpus(value: Any = None) -> GpuChoice:
 
         if name == "mps":
             if sys.platform != "darwin":
-                raise ValueError("cannot track 'mps': MPS is only available on macOS")
+                raise ValueError(
+                    "cannot track 'mps': MPS is only available on macOS"
+                )
 
             mps = True
         elif match:
             i = int(match.group(1) or 0)
 
             if i >= len(visible):
-                found = "found" if shutil.which("nvidia-smi") else "found (nvidia-smi is missing)"
+                found = (
+                    "found"
+                    if shutil.which("nvidia-smi")
+                    else "found (nvidia-smi is missing)"
+                )
                 raise ValueError(
-                    f"cannot track {name!r}: {len(visible)} CUDA GPUs {found}" + _visible_note()
+                    f"cannot track {name!r}: {len(visible)} CUDA GPUs {found}"
+                    + _visible_note()
                 )
 
             cuda[str(visible[i]["uuid"])] = i
         else:
             raise ValueError(
-                f"cannot track {item!r}: use device names such as 'cuda:0' or 'mps', or 'all'"
+                f"cannot track {item!r}: use device names such as 'cuda:0' "
+                "or 'mps', or 'all'"
             )
 
     return GpuChoice(cuda, torch_cuda=bool(cuda), mps=mps)
 
 
 def _visible_note() -> str:
-    """Return a note on `CUDA_VISIBLE_DEVICES` for error messages, if it is set."""
+    """Return a note on `CUDA_VISIBLE_DEVICES` for errors, if it is set."""
     visible = os.environ.get("CUDA_VISIBLE_DEVICES")
     return "" if visible is None else f" with CUDA_VISIBLE_DEVICES={visible!r}"
 
@@ -165,7 +180,7 @@ def _psutil() -> Any:
 
 
 class _CpuTimes:
-    """Machine-wide CPU use from `/proc/stat`, as a percent since the last call."""
+    """Machine-wide CPU use from `/proc/stat`, in percent since last call."""
 
     def __init__(self) -> None:
         self.last = self._read()
@@ -200,7 +215,11 @@ def _meminfo() -> tuple[float, float] | None:
 
     try:
         with open("/proc/meminfo", encoding="ascii") as f:
-            info = {line.split(":")[0]: int(line.split()[1]) for line in f if line.strip()}
+            info = {
+                line.split(":")[0]: int(line.split()[1])
+                for line in f
+                if line.strip()
+            }
     except (OSError, ValueError, IndexError):
         return None
 
@@ -227,12 +246,13 @@ def _process_rss() -> float | None:
 def nvidia_smi(
     exe: str = "nvidia-smi", devices: Mapping[str, int] | None = None
 ) -> dict[str, float]:
-    """Return per-GPU utilization, memory, temperature and power from `nvidia-smi`.
+    """Return per-GPU use, memory, temperature and power (`nvidia-smi`).
 
     Args:
         exe: The `nvidia-smi` executable.
-        devices: The index `i` to log each GPU under, by UUID; GPUs left out are
-            not sampled. None samples every GPU under its `nvidia-smi` index.
+        devices: The index `i` to log each GPU under, by UUID; GPUs left out
+            are not sampled. None samples every GPU under its `nvidia-smi`
+            index.
 
     Returns:
         Scalars named `gpu{i}/<field>`; fields `nvidia-smi` reports as `[N/A]`
@@ -243,7 +263,11 @@ def nvidia_smi(
         subprocess.SubprocessError: If it fails or times out.
     """
     out = subprocess.run(
-        [exe, f"--query-gpu=uuid,{_NVSMI_FIELDS}", "--format=csv,noheader,nounits"],
+        [
+            exe,
+            f"--query-gpu=uuid,{_NVSMI_FIELDS}",
+            "--format=csv,noheader,nounits",
+        ],
         capture_output=True,
         text=True,
         timeout=10,
@@ -261,7 +285,7 @@ def nvidia_smi(
             i = devices[uuid]
 
         def num(j: int, cells: list[str] = cells) -> float | None:
-            """Return cell `j` as a float, or None when missing or not a number."""
+            """Return cell `j` as a float, or None if absent or not numeric."""
 
             try:
                 return float(cells[j])
@@ -272,17 +296,21 @@ def nvidia_smi(
         row = {
             "util": util,
             "memory_gb": used / 1024 if used is not None else None,  # MiB
-            "memory_percent": 100 * used / total if used is not None and total else None,
+            "memory_percent": 100 * used / total
+            if used is not None and total
+            else None,
             "temp_c": temp,
             "power_w": power,
         }
-        values.update({f"gpu{i}/{k}": v for k, v in row.items() if v is not None})
+        values.update(
+            {f"gpu{i}/{k}": v for k, v in row.items() if v is not None}
+        )
 
     return values
 
 
 def torch_memory(cuda: bool = True, mps: bool = True) -> dict[str, float]:
-    """Return PyTorch allocator memory for CUDA and MPS, if torch is already imported.
+    """Return PyTorch allocator memory (CUDA, MPS) if torch is imported.
 
     CUDA is read only once the script has initialized it, so sampling never
     creates a CUDA context. The values are those of this process's current
@@ -323,20 +351,31 @@ class Sampler:
             process can use.
     """
 
-    def __init__(self, groups: Iterable[str], gpus: GpuChoice | None = None) -> None:
+    def __init__(
+        self, groups: Iterable[str], gpus: GpuChoice | None = None
+    ) -> None:
         self.groups = set(groups)
         self.psutil = _psutil()
         self.cpu = _CpuTimes()
         self.proc_cpu = (time.process_time(), time.monotonic())
         self.smi = shutil.which("nvidia-smi") if "gpu" in self.groups else None
-        self.gpus = gpus or (choose_gpus() if "gpu" in self.groups else GpuChoice())
-        self.broken: set[str] = set()  # sources that failed once and are skipped from then on
+        self.gpus = gpus or (
+            choose_gpus() if "gpu" in self.groups else GpuChoice()
+        )
+        # sources that failed once and are skipped from then on
+        self.broken: set[str] = set()
 
         if self.psutil is not None and self.cpu.last is None:
-            self.psutil.cpu_percent(None)  # the first call starts psutil's own interval
+            # the first call starts psutil's own interval
+            self.psutil.cpu_percent(None)
 
-    def _try(self, name: str, fn: Callable[[], dict[str, float]], out: dict[str, float]) -> None:
-        """Add `fn()`'s scalars to `out`, dropping the source `name` if it raises."""
+    def _try(
+        self,
+        name: str,
+        fn: Callable[[], dict[str, float]],
+        out: dict[str, float],
+    ) -> None:
+        """Add `fn()`'s scalars to `out`, dropping source `name` on error."""
 
         if name in self.broken:
             return
@@ -362,7 +401,9 @@ class Sampler:
         self.proc_cpu = (cpu, wall)
 
         if wall > last_wall:
-            out["cpu/process_percent"] = 100.0 * (cpu - last_cpu) / (wall - last_wall)
+            out["cpu/process_percent"] = (
+                100.0 * (cpu - last_cpu) / (wall - last_wall)
+            )
 
         return out
 
@@ -389,7 +430,7 @@ class Sampler:
         return out
 
     def sample(self) -> dict[str, float]:
-        """Return one sample of every chosen group, names without the `system/` prefix."""
+        """Return a sample of each chosen group, without `system/` prefixes."""
         out: dict[str, float] = {}
 
         if "cpu" in self.groups:
@@ -402,15 +443,21 @@ class Sampler:
             gpus = self.gpus
 
             if self.smi and gpus.cuda:
-                self._try("nvidia-smi", lambda: nvidia_smi(self.smi or "", gpus.cuda), out)
+                self._try(
+                    "nvidia-smi",
+                    lambda: nvidia_smi(self.smi or "", gpus.cuda),
+                    out,
+                )
 
-            self._try("torch", lambda: torch_memory(gpus.torch_cuda, gpus.mps), out)
+            self._try(
+                "torch", lambda: torch_memory(gpus.torch_cuda, gpus.mps), out
+            )
 
         return out
 
 
 class SystemMonitor:
-    """A daemon thread that logs a `Sampler`'s scalars every `interval` seconds.
+    """A daemon thread logging a `Sampler`'s scalars every `interval` s.
 
     Args:
         groups: Groups out of `GROUPS`.
@@ -431,11 +478,13 @@ class SystemMonitor:
         self.interval = max(0.1, float(interval))
         self.emit = emit
         self._stop = threading.Event()
-        self._thread = threading.Thread(target=self._loop, name="nuboard-system", daemon=True)
+        self._thread = threading.Thread(
+            target=self._loop, name="nuboard-system", daemon=True
+        )
         self._thread.start()
 
     def _loop(self) -> None:
-        """Sample until stopped; the first sample comes one interval after the start."""
+        """Sample until stopped; the first sample comes one interval in."""
 
         while not self._stop.wait(self.interval):
             values = self.sampler.sample()

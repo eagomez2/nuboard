@@ -35,7 +35,7 @@ TEXT_LIMIT = 2_000_000
 
 
 def query_int(request: Request, name: str, default: int) -> int:
-    """Return an integer query parameter; a value that is not one is a 400 error.
+    """Return an integer query parameter; anything else is a 400.
 
     Raises:
         HTTPException: With status 400 if the parameter is not an integer.
@@ -51,8 +51,10 @@ def query_int(request: Request, name: str, default: int) -> int:
         raise HTTPException(400, f"{name} must be a number") from None
 
 
-def media_entry(reader: RunReader | None, uid: int, rank: int) -> MediaEntry | None:
-    """Return the media item of `rank` whose `MediaEntry.uid` is `uid`, or None."""
+def media_entry(
+    reader: RunReader | None, uid: int, rank: int
+) -> MediaEntry | None:
+    """Return the media item of `rank` with this `uid`, or None."""
 
     return None if reader is None else reader.media_item(uid, rank)
 
@@ -76,10 +78,10 @@ def _safe(obj: Any) -> Any:
 
 
 class JSON(JSONResponse):
-    """Compact UTF-8 JSON response that also accepts NaN, infinities and arbitrary objects.
+    """Compact UTF-8 JSON response that accepts NaN and any object.
 
-    Non-finite floats are sent as the strings `"nan"`, `"inf"` and `"-inf"`, and
-    objects JSON cannot encode are sent as their `str()`.
+    Non-finite floats are sent as the strings `"nan"`, `"inf"` and `"-inf"`,
+    and objects JSON cannot encode are sent as their `str()`.
     """
 
     def render(self, content: Any) -> bytes:
@@ -91,16 +93,25 @@ class JSON(JSONResponse):
         Returns:
             The encoded body.
         """
-        options: dict[str, Any] = {"ensure_ascii": False, "separators": (",", ":"), "default": str}
+        options: dict[str, Any] = {
+            "ensure_ascii": False,
+            "separators": (",", ":"),
+            "default": str,
+        }
 
-        try:  # most content has no NaN: encode it directly, without a walk over every value
-            return json.dumps(content, allow_nan=False, **options).encode("utf-8")
-        except (ValueError, TypeError):  # NaN or infinity, or keys JSON cannot take
+        # most content has no NaN: encode it directly, without a walk over
+        # every value
+        try:
+            return json.dumps(content, allow_nan=False, **options).encode(
+                "utf-8"
+            )
+        # NaN or infinity, or keys JSON cannot take
+        except (ValueError, TypeError):
             return json.dumps(_safe(content), **options).encode("utf-8")
 
 
 def _read_only(what: str = "reports") -> JSONResponse:
-    """The response to a change of `what` (reports or hypotheses) on a server that locks it."""
+    """The response to a change of `what` on a server that locks it."""
     return JSON(
         {"error": f"{what} are read-only on this server (--read-only-{what})"},
         status_code=403,
@@ -108,7 +119,7 @@ def _read_only(what: str = "reports") -> JSONResponse:
 
 
 def _config_leaves(config: dict[str, Any]) -> Iterator[tuple[str, Any]]:
-    """Yield the leaves of a nested config as `(dotted key, value)`, in config order."""
+    """Yield a nested config's leaves as `(dotted key, value)`."""
 
     def walk(obj: Any, prefix: str) -> Iterator[tuple[str, Any]]:
         """Yield the leaves of `obj` under keys starting with `prefix`."""
@@ -123,10 +134,10 @@ def _config_leaves(config: dict[str, Any]) -> Iterator[tuple[str, Any]]:
 
 
 def _flat_config(config: dict[str, Any], limit: int = 64) -> dict[str, Any]:
-    """Flatten a nested config to at most `limit` dotted keys, shortening long values.
+    """Flatten a config to at most `limit` keys, shortening values.
 
-    Strings over 80 characters are cut with `...`; lists become JSON text cut to
-    80 characters.
+    Strings over 80 characters are cut with `...`; lists become JSON text cut
+    to 80 characters.
     """
     out: dict[str, Any] = {}
 
@@ -142,10 +153,11 @@ def _flat_config(config: dict[str, Any], limit: int = 64) -> dict[str, Any]:
 
 
 def _input_versions(inputs: list[Any]) -> dict[str, str]:
-    """Return `inputs.<artifact>` keys with the version a run used (`v3`; `v1+v3` for several).
+    """Return `inputs.<artifact>` keys with the version a run used.
 
     Args:
-        inputs: The run's `inputs` entries (`{"artifact": ..., "version": ...}`).
+        inputs: The run's `inputs` entries (`{"artifact": ..., "version":
+            ...}`).
 
     Returns:
         One key per artifact name, in first-use order.
@@ -153,7 +165,9 @@ def _input_versions(inputs: list[Any]) -> dict[str, str]:
     versions: dict[str, list[str]] = {}
 
     for ref in inputs:
-        if not isinstance(ref, dict) or not isinstance(ref.get("artifact"), str):
+        if not isinstance(ref, dict) or not isinstance(
+            ref.get("artifact"), str
+        ):
             continue
 
         label = f"v{ref.get('version')}"
@@ -166,9 +180,10 @@ def _input_versions(inputs: list[Any]) -> dict[str, str]:
 
 
 def _sweep_keys(
-    configs: dict[str, dict[str, Any]], inputs: dict[str, list[Any]] | None = None
+    configs: dict[str, dict[str, Any]],
+    inputs: dict[str, list[Any]] | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Return the flattened config keys whose value differs between runs, with no cap.
+    """Return the flattened config keys whose values differ, no cap.
 
     Args:
         configs: Each run's nested config, by run key.
@@ -206,7 +221,7 @@ def _sweep_keys(
 
 
 def _brief(record: dict[str, Any], metrics: set[str] | None) -> dict[str, Any]:
-    """Return the run-list projection of a catalog record (keeps the payload small).
+    """Return the run-list projection of a catalog record.
 
     The config is flattened, the summary is limited to `metrics` (all metrics
     when None), `baselines` is reduced to the names of the scalars that have
@@ -216,16 +231,29 @@ def _brief(record: dict[str, Any], metrics: set[str] | None) -> dict[str, Any]:
     out = {
         k: v
         for k, v in record.items()
-        if k not in ("config", "summary", "baselines", "inputs", "outputs", "error", "compacted")
+        if k
+        not in (
+            "config",
+            "summary",
+            "baselines",
+            "inputs",
+            "outputs",
+            "error",
+            "compacted",
+        )
     }
     out["config"] = _flat_config(record.get("config") or {})
     summary = record.get("summary") or {}
     out["summary"] = (
-        summary if metrics is None else {m: summary[m] for m in metrics if m in summary}
+        summary
+        if metrics is None
+        else {m: summary[m] for m in metrics if m in summary}
     )
     out["metric_count"] = len(summary)
     out["baselines"] = sorted(record.get("baselines") or {})
-    out["nonfinite"] = sorted(m for m, s in summary.items() if s.get("nonfinite"))
+    out["nonfinite"] = sorted(
+        m for m, s in summary.items() if s.get("nonfinite")
+    )
     return out
 
 
@@ -260,12 +288,12 @@ def _byte_range(header: str | None, size: int) -> tuple[int, int] | str | None:
     return start, min(end, size - 1)
 
 
-class _NotFound(Exception):
-    """Raised by route handlers for an unknown run key; answered with a JSON 404."""
+class _NotFoundError(Exception):
+    """Raised for an unknown run key; answered with a JSON 404."""
 
 
 def text_part(target: Path, tail: bool) -> Response:
-    """Send the first (or with `tail`, the last) `TEXT_LIMIT` bytes of a file as text.
+    """Send the first (or with `tail`, last) `TEXT_LIMIT` bytes as text.
 
     Only those bytes are read, so a large file (a checkpoint, a long log) costs
     no more than a small one. `X-Truncated` says whether the file was longer.
@@ -285,7 +313,7 @@ def text_part(target: Path, tail: bool) -> Response:
 
 
 def send_file(target: Path, download: bool) -> Response:
-    """Send a file as is: images inline, anything else (or with `download`) as a download.
+    """Send a file as is: images inline, anything else as a download.
 
     Nothing is ever served as HTML or script, so a logged file cannot run in
     the viewer's origin.

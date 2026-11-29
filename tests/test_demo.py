@@ -29,9 +29,14 @@ def test_demo_has_a_hypothesis_board(tmp_path):
 
     root = generate(tmp_path / "demo", quiet=True)
     data = load_board(root / "vit-ablations", "augmentations")
-    assert data["board"]["title"] and data["board"]["card"]["metric"] == "val/acc"
+    assert (
+        data["board"]["title"] and data["board"]["card"]["metric"] == "val/acc"
+    )
     by_id = {h["id"]: h for h in data["hypotheses"]}
     assert {"baseline", "randaug", "mixup", "cutmix", "longer"} <= set(by_id)
-    run_ids = {p.parent.name for p in (root / "vit-ablations" / "runs").glob("*/run.json")}
+    run_ids = {
+        p.parent.name
+        for p in (root / "vit-ablations" / "runs").glob("*/run.json")
+    }
     linked = {r["id"] for h in by_id.values() for r in h["runs"]}
     assert linked <= run_ids and by_id["cutmix"]["parent_run"] in run_ids

@@ -44,28 +44,36 @@ _PREFIX_RE = re.compile(r"^[^/\\\x00-\x1f\x7f]+$")
 
 
 def _check_prefix(kind: str, value: Any) -> None:
-    """Raise ValueError unless `value` is a usable name prefix: one non-empty path segment."""
+    """Raise ValueError unless `value` is one non-empty path segment."""
 
-    if not isinstance(value, str) or not _PREFIX_RE.match(value) or value.strip() != value:
+    if (
+        not isinstance(value, str)
+        or not _PREFIX_RE.match(value)
+        or value.strip() != value
+    ):
         raise ValueError(
-            f"{kind}_prefix must be one non-empty name segment without '/', such as "
+            f"{kind}_prefix must be one non-empty name segment without '/', "
+            "such as "
             f"{DEFAULT_PREFIXES[kind]!r}; got {value!r}"
         )
 
 
 _active: list[Run] = []
 _hook_installed = False
-_shared_inits: dict[tuple[str, int], int] = {}  # (job id, rank) -> runs started (_new_run_id)
+# (job id, rank) -> runs started (_new_run_id)
+_shared_inits: dict[tuple[str, int], int] = {}
 MAX_RANK_SKEW_S = 600.0
 """How far apart, in seconds, the ranks of one run may call `init`."""
 
 
 def data_root(dir: str | os.PathLike[str] | None) -> Path:
-    """Return the root folder of the projects: `dir`, `$NUBOARD_DIR` or `./experiments`."""
+    """Return the projects' root: `dir`, `$NUBOARD_DIR` or `./experiments`."""
     return Path(dir or os.environ.get(f"{ENV_PREFIX}_DIR") or DEFAULT_ROOT)
 
 
-def project_dir(project: str | os.PathLike[str] | None, dir: str | os.PathLike[str] | None) -> Path:
+def project_dir(
+    project: str | os.PathLike[str] | None, dir: str | os.PathLike[str] | None
+) -> Path:
     """Return where a project's folder lives.
 
     The folder is `<dir or $NUBOARD_DIR or ./experiments>/<project>`.
@@ -80,13 +88,15 @@ def project_dir(project: str | os.PathLike[str] | None, dir: str | os.PathLike[s
     """
     root = data_root(dir)
     parts = [
-        _fs.sanitize(p, "default") for p in re.split(r"[\\/]+", str(project or "default")) if p
+        _fs.sanitize(p, "default")
+        for p in re.split(r"[\\/]+", str(project or "default"))
+        if p
     ]
     return root.joinpath(*parts) if parts else root / "default"
 
 
 def _config_to_dict(config: Any) -> dict[str, Any]:
-    """Convert a mapping, dataclass, OmegaConf config or namespace to a plain dict.
+    """Convert a mapping, dataclass, OmegaConf or namespace to a dict.
 
     Raises:
         TypeError: If `config` is none of the supported kinds.
@@ -97,7 +107,8 @@ def _config_to_dict(config: Any) -> dict[str, Any]:
 
     if isinstance(config, Mapping):
         return {
-            str(k): _config_to_dict(v) if isinstance(v, Mapping) else v for k, v in config.items()
+            str(k): _config_to_dict(v) if isinstance(v, Mapping) else v
+            for k, v in config.items()
         }
 
     if dataclasses.is_dataclass(config) and not isinstance(config, type):
@@ -117,7 +128,8 @@ def _config_to_dict(config: Any) -> dict[str, Any]:
         return {k: v for k, v in vars(config).items() if not k.startswith("_")}
 
     raise TypeError(
-        f"config must be a mapping, dataclass or namespace, not {type(config).__name__}"
+        "config must be a mapping, dataclass or namespace, not "
+        f"{type(config).__name__}"
     )
 
 
@@ -149,7 +161,7 @@ def _relative_name(name: str) -> PurePosixPath:
 
 
 def _copy_atomic(src: Path, dest: Path) -> None:
-    """Copy `src` to `dest` via a temporary file next to `dest` and `os.replace`."""
+    """Copy `src` to `dest` via a temporary file and `os.replace`."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(f".{dest.name}.{_fs.random_suffix(4)}.tmp")
 
@@ -162,7 +174,7 @@ def _copy_atomic(src: Path, dest: Path) -> None:
 
 
 def _format_run_id(started: float, digest: str) -> str:
-    """Return the run id `<YYYYmmddTHHMM>-<digest>` for a run started at `started`."""
+    """Return the run id `<YYYYmmddTHHMM>-<digest>` for a start time."""
     stamp = _dt.datetime.fromtimestamp(started).strftime("%Y%m%dT%H%M")
     return f"{stamp}-{digest}"
 
@@ -195,7 +207,7 @@ def _hash_from(shared_id: str, nth: int = 0) -> str:
 
 
 def _warn_if_changed(art: Artifact) -> None:
-    """Warn when an artifact version's files are missing or changed since it was made."""
+    """Warn when an artifact version's files are missing or changed."""
     problems = art.verify()
 
     if problems:
@@ -205,7 +217,7 @@ def _warn_if_changed(art: Artifact) -> None:
 
 
 def _install_excepthook() -> None:
-    """Install, once, a `sys.excepthook` that marks active runs crashed or killed."""
+    """Install once a `sys.excepthook` marking active runs as crashed."""
     global _hook_installed
 
     if _hook_installed:
@@ -215,13 +227,16 @@ def _install_excepthook() -> None:
     previous = sys.excepthook
 
     def hook(exc_type, exc, tb):  # type: ignore[no-untyped-def]
-        """Finish every active run with the traceback, then call the previous hook."""
+        """Finish every active run with the traceback, then chain the hook."""
         full = "".join(traceback.format_exception(exc_type, exc, tb))
         text = full[-4000:]
-        status = "killed" if issubclass(exc_type, KeyboardInterrupt) else "crashed"
+        status = (
+            "killed" if issubclass(exc_type, KeyboardInterrupt) else "crashed"
+        )
 
         for run in list(_active):
-            if run._console is not None:  # the previous hook prints it after the log is closed
+            # the previous hook prints it after the log is closed
+            if run._console is not None:
                 run._console.write(full)
 
             run.finish(status=status, exit_code=1, error=text)
@@ -232,7 +247,8 @@ def _install_excepthook() -> None:
 
 
 _sigterm_installed = False
-_finishing: dict[Run, int] = {}  # runs in the middle of finish() -> the thread finishing them
+# runs in the middle of finish() -> the thread finishing them
+_finishing: dict[Run, int] = {}
 _sigterm_pending = False  # SIGTERM came while this thread was finishing a run
 
 
@@ -255,7 +271,10 @@ def _install_sigterm() -> None:
     """
     global _sigterm_installed
 
-    if _sigterm_installed or threading.current_thread() is not threading.main_thread():
+    if (
+        _sigterm_installed
+        or threading.current_thread() is not threading.main_thread()
+    ):
         return
 
     try:
@@ -263,7 +282,7 @@ def _install_sigterm() -> None:
             return
 
         def handler(signum: int, frame: Any) -> None:
-            """Finish every active run as killed, then terminate as SIGTERM would.
+            """Finish every active run as killed, then end as SIGTERM would.
 
             A run already in the middle of `finish()` is let finish first: on
             this thread (the signal interrupted it) the process ends once that
@@ -276,11 +295,13 @@ def _install_sigterm() -> None:
                     status="killed",
                     exit_code=128 + signum,
                     error="terminated by SIGTERM",
-                    _compact=False,  # be done before the job's grace period ends
+                    # be done before the job's grace period ends
+                    _compact=False,
                 )
 
             if threading.get_ident() in _finishing.values():
-                _sigterm_pending = True  # finish() ends the process when it returns
+                # finish() ends the process when it returns
+                _sigterm_pending = True
                 return
 
             for run in list(_finishing):
@@ -290,20 +311,23 @@ def _install_sigterm() -> None:
 
         signal.signal(signal.SIGTERM, handler)
         _sigterm_installed = True
-    except (ValueError, OSError, AttributeError):  # pragma: no cover - no signals here
+    # no signals here
+    except (ValueError, OSError, AttributeError):  # pragma: no cover
         pass
 
 
 def _records(rows: Any) -> list[dict[Any, Any]]:
-    """Return a table's rows as dicts, from dicts, a dict of columns or a DataFrame."""
+    """Return a table's rows as dicts (dicts, columns or a DataFrame)."""
 
-    if hasattr(rows, "to_dict") and hasattr(rows, "columns"):  # pandas DataFrame
+    # pandas DataFrame
+    if hasattr(rows, "to_dict") and hasattr(rows, "columns"):
         return rows.to_dict(orient="records")
 
     if isinstance(rows, dict):  # columns
         names = list(rows)
         return [
-            dict(zip(names, values, strict=True)) for values in zip(*rows.values(), strict=True)
+            dict(zip(names, values, strict=True))
+            for values in zip(*rows.values(), strict=True)
         ]
 
     return [dict(r) for r in rows]
@@ -335,9 +359,9 @@ def _copied(data: Any) -> Any:
 class Run:
     """One training run, stored as one self-contained folder.
 
-    Create it with `nb.init`. `add_scalar` and the other `add_*` methods are safe to call
-    from the training loop: they only append to an in-memory queue that a
-    background thread writes out.
+    Create it with `nb.init`. `add_scalar` and the other `add_*` methods are
+    safe to call from the training loop: they only append to an in-memory queue
+    that a background thread writes out.
 
     On a non-zero rank that cannot find rank 0's run (no `TORCHELASTIC_RUN_ID`
     or `SLURM_JOB_ID`), every call on the run does nothing; local rank 0 of
@@ -346,36 +370,40 @@ class Run:
     only.
 
     Args:
-        project: Project name. Path separators (`/` or a backslash) nest projects in
-            sub-folders; each part is sanitized. Defaults to `"default"`.
-        run_name: Human-readable run name shown in the viewer. Many runs can share
-            it. Defaults to `"run"`.
+        project: Project name. Path separators (`/` or a backslash) nest
+            projects in sub-folders; each part is sanitized. Defaults to
+            `"default"`.
+        run_name: Human-readable run name shown in the viewer. Many runs can
+            share it. Defaults to `"run"`.
         config: Hyperparameters: a mapping, a dataclass instance, an OmegaConf
             config, an object with `to_dict()` or a namespace such as
-            `argparse.Namespace`. Saved in `run.json`. When resuming with no config,
-            the stored one is kept. To keep a config file as it is (YAML, TOML,
-            Hydra's `.hydra/` folder, ...), attach it with `Run.add_file`.
-        dir: Root folder for projects. Defaults to `$NUBOARD_DIR` or `./experiments`.
+            `argparse.Namespace`. Saved in `run.json`. When resuming with no
+            config, the stored one is kept. To keep a config file as it is
+            (YAML, TOML, Hydra's `.hydra/` folder, ...), attach it with
+            `Run.add_file`.
+        dir: Root folder for projects. Defaults to `$NUBOARD_DIR` or
+            `./experiments`.
         tags: Tags shown and searchable in the viewer.
         notes: Free-form notes.
         group: Group name, for runs that belong together (e.g. a sweep).
         run_id: Run id, which is also the run's folder name. Defaults to a new
-            `<YYYYmmddTHHMM>-<hash>` id such as `20261001T1833-48ad8bb2`, where the
-            hash is 8 random hex digits. Every rank of a distributed job
+            `<YYYYmmddTHHMM>-<hash>` id such as `20261001T1833-48ad8bb2`, where
+            the hash is 8 random hex digits. Every rank of a distributed job
             derives the same id.
         resume: What to do when `run_id` already exists: None raises, `"must"`
-            continues it and also requires it to exist, `"auto"` continues it if it
-            exists and creates it otherwise. Each continuation starts a new session.
-        job: Join the existing run `run_id` as a helper job of this name, such as
-            `"eval"` for a job that evaluates checkpoints while training goes on.
-            It logs into the same run without touching its status, heartbeat or
-            summary, which stay the main job's: its own state goes in
-            `jobs/<job>.json`, its console in `files/output.<job>.log` and its
-            system metrics under `system/<job>/`. None (or `"main"`) is the
+            continues it and also requires it to exist, `"auto"` continues it
+            if it exists and creates it otherwise. Each continuation starts a
+            new session.
+        job: Join the existing run `run_id` as a helper job of this name, such
+            as `"eval"` for a job that evaluates checkpoints while training
+            goes on. It logs into the same run without touching its status,
+            heartbeat or summary, which stay the main job's: its own state goes
+            in `jobs/<job>.json`, its console in `files/output.<job>.log` and
+            its system metrics under `system/<job>/`. None (or `"main"`) is the
             process that creates the run. Restarting a job continues it.
-        fork_from: `(parent_run_id, step)`. Copies the parent's rank 0 scalars up
-            to and including `step` into the new run, which then continues from
-            `step + 1`.
+        fork_from: `(parent_run_id, step)`. Copies the parent's rank 0 scalars
+            up to and including `step` into the new run, which then continues
+            from `step + 1`.
         capture_env: Record the git commit and diff, installed packages, GPUs,
             host and command line.
         code_dir: Folder of the training code, whose git repository is
@@ -385,17 +413,18 @@ class Run:
         compact: On `finish`, compact a single-process run's logs into Parquet
             (only when PyArrow and NumPy are installed).
         flush_interval: Seconds between writes by the background thread.
-        heartbeat_interval: Seconds between heartbeat updates of `run.json`, which
-            the viewer uses to spot dead runs.
+        heartbeat_interval: Seconds between heartbeat updates of `run.json`,
+            which the viewer uses to spot dead runs.
         system_metrics: Log CPU, memory and GPU use as `system/` scalars, from
             local rank 0 of each machine. True for all of them, False for none,
             or a list of groups out of `"cpu"`, `"memory"` and `"gpu"`.
         system_devices: The devices the `gpu` group samples: a device name such
-            as `"cuda:0"` or `"mps"`, a list of them, or `"all"`. Any object whose
-            `str()` is a device name works too, such as a `torch.device`. CUDA
-            indices are those the script sees, after `CUDA_VISIBLE_DEVICES`, and
-            name the scalars (`cuda:1` logs `system/gpu1/...`). None, the default,
-            samples every GPU the process can use.
+            as `"cuda:0"` or `"mps"`, a list of them, or `"all"`. Any object
+            whose `str()` is a device name works too, such as a `torch.device`.
+            CUDA indices are those the script sees, after
+            `CUDA_VISIBLE_DEVICES`, and name the scalars (`cuda:1` logs
+            `system/gpu1/...`). None, the default, samples every GPU the
+            process can use.
         system_interval: Seconds between system samples.
         capture_console: Copy what the script prints to stdout and stderr into
             `files/output.log`, shown in the viewer's run details.
@@ -403,9 +432,10 @@ class Run:
             Defaults to the one the run already uses when resuming, else
             `"system"`. Pass the same value on every rank.
         timing_prefix: First segment of the timer names (`timing/...`, see
-            `Run.timer`). Defaults as for `system_prefix`, with `"timing"`. Both
-            are recorded in `run.json`; runs logged with different prefixes do
-            not line up in the viewer's charts, so keep one choice per project.
+            `Run.timer`). Defaults as for `system_prefix`, with `"timing"`.
+            Both are recorded in `run.json`; runs logged with different
+            prefixes do not line up in the viewer's charts, so keep one choice
+            per project.
         timing_all_ranks: Default of `Run.timer`'s `all_ranks`: log timers from
             every rank, not only rank 0.
         _started: Start timestamp override, for tests.
@@ -426,18 +456,20 @@ class Run:
             `{"system": "system", "timing": "timing"}` unless changed.
 
     Raises:
-        FileExistsError: If `run_id` exists and `resume` is None, or if a run folder
-            differing only by case exists.
-        FileNotFoundError: If `resume="must"` and `run_id` does not exist, if the
-            `fork_from` parent does not exist, or if `job` is given and run `run_id`
-            does not exist.
-        RuntimeError: If `job` is already running on this run in another process.
-        TimeoutError: If a non-zero rank waits 120 s without rank 0 creating the
-            run folder.
+        FileExistsError: If `run_id` exists and `resume` is None, or if a run
+            folder differing only by case exists.
+        FileNotFoundError: If `resume="must"` and `run_id` does not exist, if
+            the `fork_from` parent does not exist, or if `job` is given and run
+            `run_id` does not exist.
+        RuntimeError: If `job` is already running on this run in another
+            process.
+        TimeoutError: If a non-zero rank waits 120 s without rank 0 creating
+            the run folder.
         TypeError: If `config` is of an unsupported type.
-        ValueError: If `system_metrics` names an unknown group, if `system_devices` names a
-            device that cannot be tracked, if `job` is given with `fork_from`, or if
-            `system_prefix` or `timing_prefix` is not one name segment.
+        ValueError: If `system_metrics` names an unknown group, if
+            `system_devices` names a device that cannot be tracked, if `job` is
+            given with `fork_from`, or if `system_prefix` or `timing_prefix` is
+            not one name segment.
     """
 
     def __init__(
@@ -485,7 +517,8 @@ class Run:
         self._last_step = 0
         self._finished = False
         self._finish_done = threading.Event()  # set when finish() has returned
-        self._media_new = 0  # media and text items logged since run.json was last written
+        # media and text items logged since run.json was last written
+        self._media_new = 0
         self._system: SystemMonitor | None = None
         self._console: ConsoleLog | None = None
         self._prefix_args = {"system": system_prefix, "timing": timing_prefix}
@@ -494,14 +527,18 @@ class Run:
             if value is not None:
                 _check_prefix(kind, value)
 
-        self.prefixes = {k: v or DEFAULT_PREFIXES[k] for k, v in self._prefix_args.items()}
+        self.prefixes = {
+            k: v or DEFAULT_PREFIXES[k] for k, v in self._prefix_args.items()
+        }
         self._timers: dict[str, Timer] = {}
         self._timer_warned: set[tuple[str, str]] = set()
         self._timing_all_ranks = bool(timing_all_ranks)
         groups = parse_groups(system_metrics)
 
         gpu_choice = (
-            choose_gpus(system_devices) if system_devices is not None and "gpu" in groups else None
+            choose_gpus(system_devices)
+            if system_devices is not None and "gpu" in groups
+            else None
         )
         self.started = _started if _started is not None else time.time()
         runs_dir = self.project_dir / "runs"
@@ -513,11 +550,14 @@ class Run:
 
         if self.job is not None:
             if fork_from is not None:
-                raise ValueError("a helper job joins a run and cannot fork_from another")
+                raise ValueError(
+                    "a helper job joins a run and cannot fork_from another"
+                )
 
             if run_id is None or not (runs_dir / run_id / "run.json").exists():
                 raise FileNotFoundError(
-                    f"job={job!r} joins an existing run, but there is no run {run_id!r} in "
+                    f"job={job!r} joins an existing run, but there is no run "
+                    f"{run_id!r} in "
                     f"{runs_dir}; leave out job to start a new run"
                 )
 
@@ -528,25 +568,34 @@ class Run:
         if run_id is not None:
             self.path = runs_dir / run_id
 
-            if (self.path / "run.json").exists() or (self.dist.rank > 0 and self.path.exists()):
+            if (self.path / "run.json").exists() or (
+                self.dist.rank > 0 and self.path.exists()
+            ):
                 if resume is None:
                     raise FileExistsError(
-                        f"run {run_id!r} already exists; pass resume='must' or 'auto' to continue"
+                        f"run {run_id!r} already exists; pass resume='must' "
+                        "or 'auto' to continue"
                     )
 
                 resumed = True
             elif resume == "must":
-                raise FileNotFoundError(f"cannot resume: no run {run_id!r} in {runs_dir}")
+                raise FileNotFoundError(
+                    f"cannot resume: no run {run_id!r} in {runs_dir}"
+                )
         else:
             new_id = self._new_run_id(runs_dir)
 
-            if new_id is None:  # a non-zero rank with no way to find rank 0's folder
-                # Only local rank 0 of another machine would write anything (its
-                # system metrics); every other non-zero rank logs nothing anyway.
+            # a non-zero rank with no way to find rank 0's folder
+            if new_id is None:
+                # Only local rank 0 of another machine would write anything
+                # (its system metrics); every other non-zero rank logs nothing
+                # anyway.
                 if self.dist.local_rank == 0 and system_metrics:
                     warnings.warn(
-                        f"{NAME}: rank {self.dist.rank} cannot find rank 0's run (no "
-                        "TORCHELASTIC_RUN_ID or SLURM_JOB_ID; pass --rdzv-id to torchrun); "
+                        f"{NAME}: rank {self.dist.rank} cannot find rank 0's "
+                        "run (no "
+                        "TORCHELASTIC_RUN_ID or SLURM_JOB_ID; pass --rdzv-id "
+                        "to torchrun); "
                         "it will not log this machine's system metrics",
                         RuntimeWarning,
                         stacklevel=3,
@@ -563,7 +612,9 @@ class Run:
 
         self.id = run_id
         self._meta_path = (
-            self.path / "run.json" if self.job is None else job_path(self.path, self.job)
+            self.path / "run.json"
+            if self.job is None
+            else job_path(self.path, self.job)
         )
 
         if self.dist.is_main:
@@ -582,9 +633,14 @@ class Run:
         self._prior_summary: dict[str, Any] = {}
 
         if self.dist.is_main and self.job is None:
-            self._write_initial_meta(name, tags, notes, group, resumed, fork_from, capture_env)
-        else:  # a helper job or another rank follows the prefixes rank 0 recorded
-            stored = (_fs.read_json(self.path / "run.json", {}) or {}).get("prefixes")
+            self._write_initial_meta(
+                name, tags, notes, group, resumed, fork_from, capture_env
+            )
+        # a helper job or another rank follows the prefixes rank 0 recorded
+        else:
+            stored = (_fs.read_json(self.path / "run.json", {}) or {}).get(
+                "prefixes"
+            )
             self._resolve_prefixes(stored or {})
 
             if self.dist.is_main:
@@ -601,31 +657,41 @@ class Run:
         if capture_console and self.dist.is_main:
             base = "output" if self.job is None else f"output.{self.job}"
             log = f"{base}.log"
-            stamp = _dt.datetime.fromtimestamp(self.started).isoformat(" ", "seconds")
+            stamp = _dt.datetime.fromtimestamp(self.started).isoformat(
+                " ", "seconds"
+            )
             job_note = f", job {self.job}" if self.job else ""
             self._console = ConsoleLog(
-                self.path / "files" / log, f"[nuboard: session {self.session}{job_note}, {stamp}]"
+                self.path / "files" / log,
+                f"[nuboard: session {self.session}{job_note}, {stamp}]",
             )
 
         if groups and self.dist.local_rank == 0:
-            self._system = SystemMonitor(groups, system_interval, self._log_system, gpu_choice)
+            self._system = SystemMonitor(
+                groups, system_interval, self._log_system, gpu_choice
+            )
 
     # -- setup ----------------------------------------------------------------
     def _new_run_id(self, runs_dir: Path) -> str | None:
-        """Create a run id that every rank agrees on, or None if this rank cannot.
+        """Create a run id every rank agrees on, or None if this rank can't.
 
-        The id is `<YYYYmmddTHHMM>-<hash>`, with 8 random hex digits (or, when every
-        rank shares an id such as `SLURM_JOB_ID`, 8 hex digits derived from it).
+        The id is `<YYYYmmddTHHMM>-<hash>`, with 8 random hex digits (or, when
+        every rank shares an id such as `SLURM_JOB_ID`, 8 hex digits derived
+        from it).
 
         Rank 0 never waits for another rank here, so calling `init` on rank 0
-        only, as is usual with TensorBoard, cannot hang the job (see issue #24).
+        only, as is usual with TensorBoard, cannot hang the job (see issue
+        #24).
         """
 
         if self.dist.world_size > 1 and self.dist.shared_id:
-            counted = (self.dist.shared_id, self.dist.rank)  # every rank counts alike
+            # every rank counts alike
+            counted = (self.dist.shared_id, self.dist.rank)
             nth = _shared_inits.get(counted, 0)
             _shared_inits[counted] = nth + 1
-            return _format_run_id(self.started, _hash_from(self.dist.shared_id, nth))
+            return _format_run_id(
+                self.started, _hash_from(self.dist.shared_id, nth)
+            )
 
         return self._fresh_run_id(runs_dir) if self.dist.is_main else None
 
@@ -641,10 +707,11 @@ class Run:
     def _wait_for_folder(self, timeout: float = 120.0) -> None:
         """Wait, on a non-zero rank, for rank 0 to create the run folder.
 
-        Rank 0 may have started in a different minute, so a folder with the same
-        name and suffix but another timestamp is accepted too, once its `run.json`
-        shows it started within `MAX_RANK_SKEW_S` of this process (an older run
-        with that suffix, from an earlier attempt of a requeued job, is not).
+        Rank 0 may have started in a different minute, so a folder with the
+        same name and suffix but another timestamp is accepted too, once its
+        `run.json` shows it started within `MAX_RANK_SKEW_S` of this process
+        (an older run with that suffix, from an earlier attempt of a requeued
+        job, is not).
 
         Raises:
             TimeoutError: If no folder appears within `timeout` seconds.
@@ -659,11 +726,13 @@ class Run:
 
             # rank 0 may have started in a different minute
             for match in sorted(glob.glob(pattern), reverse=True):
-                started = (_fs.read_json(Path(match) / "run.json", {}) or {}).get("started")
+                started = (
+                    _fs.read_json(Path(match) / "run.json", {}) or {}
+                ).get("started")
 
-                if isinstance(started, (int, float)) and abs(started - self.started) < (
-                    MAX_RANK_SKEW_S
-                ):
+                if isinstance(started, (int, float)) and abs(
+                    started - self.started
+                ) < (MAX_RANK_SKEW_S):
                     self.path = Path(match)
                     self.id = self.path.name
                     return
@@ -671,8 +740,10 @@ class Run:
             time.sleep(0.5)
 
         raise TimeoutError(
-            f"rank {self.dist.rank}: rank 0 never created {self.path}. Did every rank call "
-            "init the same number of times in this job? (Call it on all ranks, or only on rank 0.)"
+            f"rank {self.dist.rank}: rank 0 never created {self.path}. Did "
+            "every rank call "
+            "init the same number of times in this job? (Call it on all "
+            "ranks, or only on rank 0.)"
         )
 
     def _next_session(self) -> int:
@@ -698,7 +769,7 @@ class Run:
         fork_from: tuple[str, int] | None,
         capture_env: bool,
     ) -> None:
-        """Create or update `run.json` and write the files captured at start."""
+        """Create or update `run.json`; write the files captured at start."""
         files = self.path / "files"
         files.mkdir(exist_ok=True)
         meta = _fs.read_json(self.path / "run.json", {}) if resumed else {}
@@ -718,7 +789,9 @@ class Run:
                 "summary": {},
                 "inputs": [],
                 "outputs": [],
-                "fork": {"run_id": fork_from[0], "step": int(fork_from[1])} if fork_from else None,
+                "fork": {"run_id": fork_from[0], "step": int(fork_from[1])}
+                if fork_from
+                else None,
             }
         elif self.config:
             meta["config"] = self.config
@@ -726,8 +799,11 @@ class Run:
         if not self.config:
             self.config = meta.get("config") or {}
 
-        # scalars of earlier sessions stay in the summary (a resume logs only some of them)
-        self._prior_summary = dict(meta.get("summary") or {}) if resumed else {}
+        # scalars of earlier sessions stay in the summary (a resume logs only
+        # some of them)
+        self._prior_summary = (
+            dict(meta.get("summary") or {}) if resumed else {}
+        )
         meta["status"] = "running"
         meta["started"] = self.started
         meta["ended"] = None
@@ -748,7 +824,7 @@ class Run:
         self._save_meta()
 
     def _resolve_prefixes(self, stored: Mapping[str, Any]) -> None:
-        """Use the prefixes a resumed run (or rank 0) recorded, unless given explicitly."""
+        """Use the prefixes a resumed run (or rank 0) recorded, by default."""
 
         for kind, arg in self._prefix_args.items():
             old = stored.get(kind)
@@ -760,8 +836,10 @@ class Run:
                 self.prefixes[kind] = old
             elif arg != old:
                 warnings.warn(
-                    f"{NAME}: run {self.id} logged {kind} scalars under {old!r}/; they are "
-                    f"logged under {arg!r}/ from now on, so the two do not line up",
+                    f"{NAME}: run {self.id} logged {kind} scalars under "
+                    f"{old!r}/; they are "
+                    f"logged under {arg!r}/ from now on, so the two do not "
+                    "line up",
                     stacklevel=4,
                 )
 
@@ -769,11 +847,16 @@ class Run:
         """Return the `sessions` entry for this start or resume.
 
         Besides the session number and start time, it records the machine's UTC
-        offset and, with `host`, its host name, so the viewer can show which zone
-        and machine each session ran on (a run can be resumed elsewhere).
-        Timestamps themselves stay Unix seconds; the offset is for display only.
+        offset and, with `host`, its host name, so the viewer can show which
+        zone and machine each session ran on (a run can be resumed elsewhere).
+        Timestamps themselves stay Unix seconds; the offset is for display
+        only.
         """
-        entry: dict[str, Any] = {"session": self.session, "started": self.started, "ended": None}
+        entry: dict[str, Any] = {
+            "session": self.session,
+            "started": self.started,
+            "ended": None,
+        }
 
         if self._record_zone:
             offset = utc_offset(self.started)
@@ -787,7 +870,7 @@ class Run:
         return entry
 
     def _capture_env(self, meta: dict[str, Any], files: Path) -> None:
-        """Record git, the environment, the packages and the command line, best effort.
+        """Record git, the environment, packages and command line, if able.
 
         Each part is captured on its own: one that fails (no git, a deleted
         working directory, broken package metadata, a full disk) is left out
@@ -796,7 +879,8 @@ class Run:
         git, diff = _env.git_info(code_dir=self._code_dir)
         meta["git"] = git
 
-        # a resumed run in a clean tree must not keep the patch of an earlier session
+        # a resumed run in a clean tree must not keep the patch of an earlier
+        # session
         if not diff:
             with contextlib.suppress(OSError):
                 (files / "git.patch").unlink(missing_ok=True)
@@ -805,12 +889,17 @@ class Run:
             try:
                 capture()
             except Exception as exc:  # never let tracking break training
-                warnings.warn(f"{NAME}: could not record {what}: {exc}", stacklevel=5)
+                warnings.warn(
+                    f"{NAME}: could not record {what}: {exc}", stacklevel=5
+                )
 
         def write(name: str, text: str) -> None:
             _fs.atomic_write_bytes(files / name, text.encode("utf-8"))
 
-        attempt("the environment", lambda: meta.__setitem__("env", _env.environment()))
+        attempt(
+            "the environment",
+            lambda: meta.__setitem__("env", _env.environment()),
+        )
 
         if diff:
             attempt("git.patch", lambda: write("git.patch", diff))
@@ -821,16 +910,21 @@ class Run:
             write("requirements.txt", text)
 
             for name, patch in patches.items():
-                attempt(name, lambda name=name, patch=patch: write(name, patch))
+                attempt(
+                    name, lambda name=name, patch=patch: write(name, patch)
+                )
 
         attempt("requirements.txt", packages)
-        attempt("command.txt", lambda: write("command.txt", _env.command_line()))
+        attempt(
+            "command.txt", lambda: write("command.txt", _env.command_line())
+        )
 
     def _write_job_meta(self, capture_env: bool) -> None:
         """Create or update this helper job's `jobs/<job>.json`.
 
         Raises:
-            RuntimeError: If the job is already running in another live process.
+            RuntimeError: If the job is already running in another live
+                process.
         """
         path = self._meta_path
         meta = _fs.read_json(path, None) or {}
@@ -841,8 +935,10 @@ class Run:
             env = meta.get("env") or {}
             raise RuntimeError(
                 f"job {self.job!r} is already running on run {self.id!r} "
-                f"({env.get('host', '?')}, pid {env.get('pid', '?')}, last seen {quiet:.0f} s "
-                f"ago). If that process was killed, start again in {patience - quiet:.0f} s."
+                f"({env.get('host', '?')}, pid {env.get('pid', '?')}, last "
+                f"seen {quiet:.0f} s "
+                "ago). If that process was killed, start again in "
+                f"{patience - quiet:.0f} s."
             )
 
         if not meta:
@@ -859,7 +955,9 @@ class Run:
         if self.config:
             meta["config"] = self.config
         else:
-            self.config = (_fs.read_json(self.path / "run.json", {}) or {}).get("config") or {}
+            self.config = (
+                _fs.read_json(self.path / "run.json", {}) or {}
+            ).get("config") or {}
 
         meta.update(
             status="running",
@@ -870,7 +968,8 @@ class Run:
             exit=None,
             env={"host": socket.gethostname(), "pid": os.getpid()},
         )
-        meta["sessions"].append(self._session_entry(host=True))  # jobs always record env.host
+        # jobs always record env.host
+        meta["sessions"].append(self._session_entry(host=True))
 
         if capture_env:
             meta["command"] = _env.command_line()
@@ -880,7 +979,7 @@ class Run:
         self._save_meta()
 
     def _warn_shared_names(self, data: Mapping[str, Any]) -> None:
-        """Warn once per name when a helper job logs a scalar the main job also logs."""
+        """Warn once per name when a helper logs a main-job scalar."""
         new = {k for k, _ in _flatten(data)} - self._names_seen
 
         if not new:
@@ -888,21 +987,24 @@ class Run:
 
         self._names_seen |= new
 
-        if time.time() - self._main_names_read > 30:  # the main job may have logged more
+        # the main job may have logged more
+        if time.time() - self._main_names_read > 30:
             main = _fs.read_json(self.path / "run.json", {}) or {}
             self._main_names = set(main.get("summary") or {})
             self._main_names_read = time.time()
 
         for k in sorted(new & self._main_names):
             warnings.warn(
-                f"{NAME}: {k} is also logged by the main job; this job's values replace "
-                f"them from its first step. Log it under another name, such as "
+                f"{NAME}: {k} is also logged by the main job; this job's "
+                "values replace "
+                "them from its first step. Log it under another name, such "
+                "as "
                 f"{self.job}/{k.split('/', 1)[-1]}.",
                 stacklevel=3,
             )
 
     def _others_running(self) -> bool:
-        """Return True if another job of this run (main or helper) is still running."""
+        """Return True if another job of this run is still running."""
         others = [j for j in read_jobs(self.path) if j["job"] != self.job]
 
         if self.job is not None:
@@ -921,9 +1023,12 @@ class Run:
         parent = self.project_dir / "runs" / parent_id
 
         if not (parent / "run.json").exists():
-            raise FileNotFoundError(f"cannot fork: no run {parent_id!r} in {parent.parent}")
+            raise FileNotFoundError(
+                f"cannot fork: no run {parent_id!r} in {parent.parent}"
+            )
 
-        from .reader import RunReader  # imported here: it needs NumPy, which `init` does not
+        # imported here: it needs NumPy, which `init` does not
+        from .reader import RunReader
 
         merged = RunReader(parent).all_scalars(0, bands=True, copy=False)
         points = []
@@ -931,7 +1036,12 @@ class Run:
         for mname, (s, t, v) in merged.items():
             keep = s <= step
             points.extend(
-                zip([mname] * int(keep.sum()), s[keep].tolist(), t[keep].tolist(), v[keep].tolist())
+                zip(
+                    [mname] * int(keep.sum()),
+                    s[keep].tolist(),
+                    t[keep].tolist(),
+                    v[keep].tolist(),
+                )
             )
 
         points.sort(key=lambda p: (p[1], p[0]))
@@ -943,21 +1053,26 @@ class Run:
         self._next_step = self._last_step = step + 1 if points else 0
 
     def _save_meta(self) -> None:
-        """Write `run.json`, or a helper job's file, with the current summary (rank 0 only)."""
+        """Write `run.json` or a helper's file with the summary (rank 0)."""
 
         if not self.dist.is_main:
             return
 
         with self._meta_lock:
             if self._writer is not None:
-                self._meta["summary"] = {**self._prior_summary, **self._writer.summary()}
+                self._meta["summary"] = {
+                    **self._prior_summary,
+                    **self._writer.summary(),
+                }
 
             new, self._media_new = self._media_new, 0
-            self._meta["media_count"] = int(self._meta.get("media_count") or 0) + new
+            self._meta["media_count"] = (
+                int(self._meta.get("media_count") or 0) + new
+            )
             _fs.atomic_write_json(self._meta_path, self._meta)
 
     def _log_system(self, values: dict[str, float]) -> None:
-        """Queue a system sample at the latest step; called by the system thread.
+        """Queue a system sample at the latest step (system thread).
 
         It leaves the step counters alone, so `add_scalar` without a step is
         not affected, and logs from any rank, as only local rank 0 samples.
@@ -969,13 +1084,16 @@ class Run:
             prefix += f"{self.job}/"
 
         if prefix != "system/":
-            values = {prefix + k.removeprefix("system/"): v for k, v in values.items()}
+            values = {
+                prefix + k.removeprefix("system/"): v
+                for k, v in values.items()
+            }
 
         if writer is not None:
             writer.put_own_scalars(self._last_step, _now(), values)
 
     def _on_heartbeat(self) -> None:
-        """Update the heartbeat time in `run.json`; called by the writer thread."""
+        """Update the heartbeat time in `run.json` (writer thread)."""
 
         if self._console is not None:
             self._console.flush()
@@ -985,7 +1103,7 @@ class Run:
             self._save_meta()
 
     def _ensure_writer(self) -> Writer | None:
-        """Start the background writer on first use; None once the run is finished."""
+        """Start the writer on first use; None once the run is finished."""
 
         if self._writer is None:
             with self._writer_lock:
@@ -996,14 +1114,19 @@ class Run:
                         self.session,
                         flush_interval=self._flush_interval,
                         heartbeat_interval=self._heartbeat_interval,
-                        on_heartbeat=self._on_heartbeat if self.dist.is_main else None,
+                        on_heartbeat=self._on_heartbeat
+                        if self.dist.is_main
+                        else None,
                         own_pack=self.job is not None,
-                        reserved=tuple(p + "/" for p in self.prefixes.values()),
+                        reserved=tuple(
+                            p + "/" for p in self.prefixes.values()
+                        ),
                     )
 
         return self._writer
 
-    # -- logging ----------------------------------------------------------------
+    # -- logging
+    # ----------------------------------------------------------------
     def add_scalar(
         self,
         key: str | Mapping[str, Any],
@@ -1035,18 +1158,21 @@ class Run:
             time: Unix timestamp of the values. Defaults to now.
 
         Raises:
-            TypeError: If `key` is a name and `value` is missing, if only one of
-                `low` and `high` is given, or if they are given with a dict.
+            TypeError: If `key` is a name and `value` is missing, if only one
+                of `low` and `high` is given, or if they are given with a dict.
 
         Example:
             >>> run.add_scalar("train/loss", 0.42, step=10)
             >>> run.add_scalar({"train": {"loss": 0.42, "acc": 0.9}}, step=10)
-            >>> run.add_scalar("val/loss", mean, step=epoch, low=mean - std, high=mean + std)
+            >>> low, hi = mean - std, mean + std
+            >>> run.add_scalar("val/loss", mean, step=epoch, low=low, high=hi)
         """
 
         if isinstance(key, Mapping):
             if low is not None or high is not None:
-                raise TypeError("add_scalar takes low and high only with a single name")
+                raise TypeError(
+                    "add_scalar takes low and high only with a single name"
+                )
 
             data = snapshot(key)
 
@@ -1057,9 +1183,17 @@ class Run:
         elif low is None and high is None:
             data = snapshot({key: value})
         elif low is None or high is None:
-            raise TypeError(f"add_scalar({key!r}) needs both low and high, or neither")
+            raise TypeError(
+                f"add_scalar({key!r}) needs both low and high, or neither"
+            )
         else:
-            data = snapshot({key: value, key + fmt.BAND_LOW: low, key + fmt.BAND_HIGH: high})
+            data = snapshot(
+                {
+                    key: value,
+                    key + fmt.BAND_LOW: low,
+                    key + fmt.BAND_HIGH: high,
+                }
+            )
 
         if step is None:
             step = self._next_step
@@ -1078,7 +1212,9 @@ class Run:
         writer = self._writer or self._ensure_writer()
 
         if writer is not None:
-            writer.queue.append((SCALARS, step, _now() if time is None else time, data))
+            writer.queue.append(
+                (SCALARS, step, _now() if time is None else time, data)
+            )
 
     def add_scalar_baseline(
         self,
@@ -1088,7 +1224,7 @@ class Run:
         low: Any = None,
         high: Any = None,
     ) -> None:
-        """Set a reference value drawn on a scalar's chart, such as the unprocessed input's score.
+        """Set a reference value drawn on a scalar's chart.
 
         The baseline belongs to the scalar logged under the same name with
         `add_scalar`; logging it again replaces it. It is saved in `run.json`
@@ -1103,8 +1239,8 @@ class Run:
             high: Optional upper bound, such as `mean + std`.
 
         Raises:
-            TypeError: If `key` is a name and `value` is missing, if only one of
-                `low` and `high` is given, or if they are given with a dict.
+            TypeError: If `key` is a name and `value` is missing, if only one
+                of `low` and `high` is given, or if they are given with a dict.
             ValueError: If a value is not finite.
 
         Example:
@@ -1115,23 +1251,33 @@ class Run:
 
         if isinstance(key, Mapping):
             if low is not None or high is not None:
-                raise TypeError("add_scalar_baseline takes low and high only with a single name")
+                raise TypeError(
+                    "add_scalar_baseline takes low and high only with a "
+                    "single name"
+                )
 
             items = {str(k): {"value": v} for k, v in key.items()}
         elif value is None:
             raise TypeError(f"add_scalar_baseline({key!r}) needs a value")
         elif (low is None) != (high is None):
-            raise TypeError(f"add_scalar_baseline({key!r}) needs both low and high, or neither")
+            raise TypeError(
+                f"add_scalar_baseline({key!r}) needs both low and high, or "
+                "neither"
+            )
         else:
             items = {key: {"value": value, "low": low, "high": high}}
 
         baselines: dict[str, dict[str, float]] = {}
 
         for name, parts in items.items():
-            entry = {k: _to_float(v) for k, v in parts.items() if v is not None}
+            entry = {
+                k: _to_float(v) for k, v in parts.items() if v is not None
+            }
 
             if not all(math.isfinite(v) for v in entry.values()):
-                raise ValueError(f"the baseline of {name!r} must be finite: {entry}")
+                raise ValueError(
+                    f"the baseline of {name!r} must be finite: {entry}"
+                )
 
             baselines[name] = entry
 
@@ -1158,7 +1304,8 @@ class Run:
         Args:
             key: Name the text is logged under.
             text: The text; other values are converted with `str`.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             time: Unix timestamp of the item. Defaults to now.
         """
 
@@ -1168,9 +1315,15 @@ class Run:
         writer = self._ensure_writer()
 
         if writer is not None:
-            writer.put_text(key, self._step(step), _now() if time is None else time, str(text))
+            writer.put_text(
+                key,
+                self._step(step),
+                _now() if time is None else time,
+                str(text),
+            )
 
-            with self._meta_lock:  # _save_meta resets it from the writer thread
+            # _save_meta resets it from the writer thread
+            with self._meta_lock:
                 self._media_new += 1
 
     def add_image(
@@ -1184,28 +1337,35 @@ class Run:
     ) -> None:
         """Log an image.
 
-        Tensors are detached and moved to the CPU, and arrays are copied, so the
-        caller may reuse its buffer right away; encoding happens on the background
-        thread. Only rank 0 logs media.
+        Tensors are detached and moved to the CPU, and arrays are copied, so
+        the caller may reuse its buffer right away; encoding happens on the
+        background thread. Only rank 0 logs media.
 
         Args:
             key: Name the image is logged under.
-            image: PNG/JPEG bytes, a file path, a PIL image, or an HxW, HxWxC or
-                CxHxW array or tensor (uint8, or float in [0, 1]).
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            image: PNG/JPEG bytes, a file path, a PIL image, or an HxW, HxWxC
+                or CxHxW array or tensor (uint8, or float in [0, 1]).
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             caption: Optional caption shown in the viewer.
             time: Unix timestamp of the item. Defaults to now.
 
         Example:
             >>> import numpy as np
-            >>> run.add_image("samples", np.zeros((64, 64, 3), dtype=np.uint8), step=10)
+            >>> img = np.zeros((64, 64, 3), dtype=np.uint8)
+            >>> run.add_image("samples", img, step=10)
         """
         from ._media import image_bytes
 
-        image = _copied(image)  # the caller may change its tensor or array after we return
+        # the caller may change its tensor or array after we return
+        image = _copied(image)
 
         self._put_media(
-            key, step, lambda: image_bytes(image), {"kind": "image", "caption": caption}, time
+            key,
+            step,
+            lambda: image_bytes(image),
+            {"kind": "image", "caption": caption},
+            time,
         )
 
     def add_audio(
@@ -1220,22 +1380,24 @@ class Run:
     ) -> None:
         """Log audio.
 
-        Arrays are stored as 16-bit WAV; files and bytes are stored as they are.
-        Tensors are detached and moved to the CPU, and arrays are copied, so the
-        caller may reuse its buffer right away. Only rank 0 logs media.
+        Arrays are stored as 16-bit WAV; files and bytes are stored as they
+        are. Tensors are detached and moved to the CPU, and arrays are copied,
+        so the caller may reuse its buffer right away. Only rank 0 logs media.
 
         Args:
             key: Name the audio is logged under.
-            audio: A file path (wav, flac, mp3, ogg, opus, m4a), encoded bytes, or a
-                `(samples,)` or `(channels, samples)` array or tensor.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            audio: A file path (wav, flac, mp3, ogg, opus, m4a), encoded bytes,
+                or a `(samples,)` or `(channels, samples)` array or tensor.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             sample_rate: Sample rate in Hz; required for arrays.
             caption: Optional caption shown in the viewer.
             time: Unix timestamp of the item. Defaults to now.
         """
         from ._media import audio_bytes
 
-        audio = _copied(audio)  # the caller may change its tensor or array after we return
+        # the caller may change its tensor or array after we return
+        audio = _copied(audio)
 
         self._put_media(
             key,
@@ -1257,17 +1419,18 @@ class Run:
     ) -> None:
         """Log a video, such as a rollout of an agent or a generated clip.
 
-        Files and bytes (MP4, WebM, MOV, Ogg, GIF or animated PNG) are stored as
-        they are. Arrays are encoded as an animated PNG, with the standard
+        Files and bytes (MP4, WebM, MOV, Ogg, GIF or animated PNG) are stored
+        as they are. Arrays are encoded as an animated PNG, with the standard
         library, on the background thread; they are copied, so the caller may
         reuse its buffer right away. Only rank 0 logs media.
 
         Args:
             key: Name the video is logged under.
             video: A file path, encoded bytes, or a (T, H, W), (T, H, W, C) or
-                (T, C, H, W) array or tensor (uint8, or float in [0, 1]); a
-                (N, T, C, H, W) batch, as TensorBoard takes it, is tiled in a grid.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+                (T, C, H, W) array or tensor (uint8, or float in [0, 1]); a (N,
+                T, C, H, W) batch, as TensorBoard takes it, is tiled in a grid.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             fps: Frames per second of an array.
             caption: Optional caption shown in the viewer.
             time: Unix timestamp of the item. Defaults to now.
@@ -1281,7 +1444,8 @@ class Run:
         if hasattr(video, "shape") and not isinstance(video, (bytes, str)):
             from ._media import video_frames
 
-            video = video_frames(video)  # converted and copied now: uint8 frames
+            # converted and copied now: uint8 frames
+            video = video_frames(video)
 
         rate = fps
         self._put_media(
@@ -1303,12 +1467,12 @@ class Run:
         caption: str | None = None,
         time: float | None = None,
     ) -> None:
-        """Log a 3D point cloud, such as a lidar scan or points sampled from a mesh.
+        """Log a 3D point cloud, such as a lidar scan or mesh samples.
 
         The viewer draws it in a view you can rotate and zoom, colored by
-        `colors` or else by height (z). Points are stored as float32; arrays are
-        copied, so the caller may reuse its buffer right away. Only rank 0 logs
-        media.
+        `colors` or else by height (z). Points are stored as float32; arrays
+        are copied, so the caller may reuse its buffer right away. Only rank 0
+        logs media.
 
         The viewer can always show x, y and z axes with their values; `axes`
         shows them from the start and can name them.
@@ -1316,7 +1480,8 @@ class Run:
         Args:
             key: Name the point cloud is logged under.
             points: An (N, 3) array, tensor or sequence of x, y, z positions.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             colors: Optional (N, 3) RGB colors, uint8 or floats in [0, 1].
             axes: True to show the axes, or their three names (such as
                 `("x (m)", "y (m)", "z (m)")`) to show them with those labels.
@@ -1328,7 +1493,8 @@ class Run:
 
         Example:
             >>> import numpy as np
-            >>> run.add_point_cloud("scan", np.random.rand(1000, 3), step=10, axes=True)
+            >>> points = np.random.rand(1000, 3)
+            >>> run.add_point_cloud("scan", points, step=10, axes=True)
         """
         from ._media import points_bytes
 
@@ -1340,7 +1506,9 @@ class Run:
             names = [str(a) for a in axes]
 
             if isinstance(axes, str) or len(names) != 3:
-                raise ValueError("axes takes True or three names, such as ('x', 'y', 'z')")
+                raise ValueError(
+                    "axes takes True or three names, such as ('x', 'y', 'z')"
+                )
 
         points = _copied(points)
         points = points if hasattr(points, "shape") else list(points)
@@ -1353,7 +1521,11 @@ class Run:
             key,
             step,
             lambda: points_bytes(points, colors),
-            {"kind": "points", "caption": caption, **({"axes": names} if names else {})},
+            {
+                "kind": "points",
+                "caption": caption,
+                **({"axes": names} if names else {}),
+            },
             time,
         )
 
@@ -1380,13 +1552,15 @@ class Run:
             labels: Ground truth, as booleans or 0/1 values (array, tensor or
                 sequence).
             predictions: Scores in [0, 1], one per label.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             num_thresholds: How many thresholds, from 0 to 1 inclusive.
             weights: Optional weight per example.
             time: Unix timestamp of the item. Defaults to now.
 
         Example:
-            >>> run.add_pr_curve("pr/cat", labels == 3, probs[:, 3], step=epoch)
+            >>> cat = labels == 3
+            >>> run.add_pr_curve("pr/cat", cat, probs[:, 3], step=epoch)
         """
         from ._media import _values, pr_curve_bytes
 
@@ -1412,7 +1586,7 @@ class Run:
         weights: Any = None,
         time: float | None = None,
     ) -> None:
-        """Log the distribution of some values, such as a layer's weights or gradients.
+        """Log the distribution of values, such as a layer's weights.
 
         Only the bin counts and the values' min, max, mean and standard
         deviation are stored, so a million weights take a few hundred bytes.
@@ -1425,7 +1599,8 @@ class Run:
         Args:
             key: Name the distribution is logged under.
             values: An array, tensor or sequence of numbers, of any shape.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             bins: Number of equal-width bins, or their edges.
             range: The `(low, high)` the bins span; values outside are counted
                 as `outside`. Defaults to the values' min and max.
@@ -1467,16 +1642,17 @@ class Run:
         """Log a table, such as per-example evaluation results.
 
         Cells hold numbers, booleans, strings or None, or media as
-        `nuboard.Audio(...)` and `nuboard.Image(...)`; media cells are stored like
-        `add_audio` and `add_image` items. Log the same table at several steps
-        and the viewer colors each cell by how it changed, matching rows by
-        `row_id`. Only rank 0 logs media.
+        `nuboard.Audio(...)` and `nuboard.Image(...)`; media cells are stored
+        like `add_audio` and `add_image` items. Log the same table at several
+        steps and the viewer colors each cell by how it changed, matching rows
+        by `row_id`. Only rank 0 logs media.
 
         Args:
             key: Name the table is logged under.
             rows: A list of dicts (one per row), a dict of column lists, or a
                 pandas DataFrame.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             row_id: The column that identifies a row across steps. Defaults to
                 the first column.
             time: Unix timestamp of the item. Defaults to now.
@@ -1541,63 +1717,95 @@ class Run:
 
         rid = row_id or columns[0]
         self._put_media(
-            key, at, lambda: table_bytes(columns, kinds, out, rid), {"kind": "table"}, time
+            key,
+            at,
+            lambda: table_bytes(columns, kinds, out, rid),
+            {"kind": "table"},
+            time,
         )
 
     def add_figure(
-        self, key: str, figure: Any, step: int | None = None, *, time: float | None = None
+        self,
+        key: str,
+        figure: Any,
+        step: int | None = None,
+        *,
+        time: float | None = None,
     ) -> None:
-        """Log a Plotly, Altair/Vega-Lite, Bokeh or matplotlib figure, or a `WaveformFigure`.
+        """Log a Plotly, Vega-Lite, Bokeh, matplotlib or waveform figure.
 
-        The figure is serialized immediately, since figures are mutable. Plotly,
-        Vega-Lite and Bokeh figures stay interactive in the viewer; matplotlib
-        figures are stored as SVG. A `nb.WaveformFigure` is plotted with its signals
-        over the waveform; its arrays are copied and encoded on the background
-        thread. Only rank 0 logs media.
+        The figure is serialized immediately, since figures are mutable.
+        Plotly, Vega-Lite and Bokeh figures stay interactive in the viewer;
+        matplotlib figures are stored as SVG. A `nb.WaveformFigure` is plotted
+        with its signals over the waveform; its arrays are copied and encoded
+        on the background thread. Only rank 0 logs media.
 
         Args:
             key: Name the figure is logged under.
-            figure: The figure, a Plotly or Vega-Lite spec as a dict, or a `nb.WaveformFigure`.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            figure: The figure, a Plotly or Vega-Lite spec as a dict, or a
+                `nb.WaveformFigure`.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             time: Unix timestamp of the item. Defaults to now.
 
         Raises:
             TypeError: If the figure type is not supported.
-            ValueError: If a waveform's signals do not hold one value per sample,
-                its range is empty or reversed, or a region track is malformed.
+            ValueError: If a waveform's signals do not hold one value per
+                sample, its range is empty or reversed, or a region track is
+                malformed.
 
         Example:
-            >>> run.add_figure("eval/vad", nb.WaveformFigure(wav, 16000, {"vad": probs}))
+            >>> fig = nb.WaveformFigure(wav, 16000, {"vad": probs})
+            >>> run.add_figure("eval/vad", fig)
         """
         from ._media import figure_bytes
 
         if isinstance(figure, WaveformFigure):
-            from ._media import waveform_bytes, waveform_regions, waveform_signals
+            from ._media import (
+                waveform_bytes,
+                waveform_regions,
+                waveform_signals,
+            )
 
             audio, signals = waveform_signals(figure.audio, figure.signals)
-            regions = waveform_regions(figure.regions) if figure.regions else None
+            regions = (
+                waveform_regions(figure.regions) if figure.regions else None
+            )
             rate, bounds = figure.sample_rate, figure.range
 
             if not rate:
                 raise ValueError("a waveform needs a sample_rate")
 
             if bounds is not None and not float(bounds[1]) > float(bounds[0]):
-                raise ValueError(f"range must go from low to high, not {bounds}")
+                raise ValueError(
+                    f"range must go from low to high, not {bounds}"
+                )
 
             self._put_media(
                 key,
                 step,
                 lambda: waveform_bytes(audio, rate, signals, bounds),
-                {"kind": "figure", "caption": figure.caption, "regions": regions},
+                {
+                    "kind": "figure",
+                    "caption": figure.caption,
+                    "regions": regions,
+                },
                 time,
             )
             return
 
         data, mime = figure_bytes(figure)  # serialize now: figures are mutable
-        self._put_media(key, step, lambda: (data, mime), {"kind": "figure"}, time)
+        self._put_media(
+            key, step, lambda: (data, mime), {"kind": "figure"}, time
+        )
 
     def add_html(
-        self, key: str, html: str, step: int | None = None, *, time: float | None = None
+        self,
+        key: str,
+        html: str,
+        step: int | None = None,
+        *,
+        time: float | None = None,
     ) -> None:
         """Log an HTML document; the viewer renders it in a sandboxed iframe.
 
@@ -1606,11 +1814,14 @@ class Run:
         Args:
             key: Name the document is logged under.
             html: The HTML source.
-            step: Training step. Defaults to the step of the latest `add_scalar` call.
+            step: Training step. Defaults to the step of the latest
+                `add_scalar` call.
             time: Unix timestamp of the item. Defaults to now.
         """
         data = html.encode("utf-8")
-        self._put_media(key, step, lambda: (data, "text/html"), {"kind": "html"}, time)
+        self._put_media(
+            key, step, lambda: (data, "text/html"), {"kind": "html"}, time
+        )
 
     def _put_media(
         self,
@@ -1620,7 +1831,7 @@ class Run:
         meta: dict[str, Any],
         time: float | None = None,
     ) -> None:
-        """Queue a media item; `producer` returns its encoded bytes on the writer thread."""
+        """Queue a media item; `producer` encodes it on the writer thread."""
 
         if not self.dist.is_main:
             return
@@ -1629,33 +1840,41 @@ class Run:
 
         if writer is not None:
             writer.put_media(
-                key, self._step(step), _now() if time is None else time, producer, meta
+                key,
+                self._step(step),
+                _now() if time is None else time,
+                producer,
+                meta,
             )
 
-            with self._meta_lock:  # _save_meta resets it from the writer thread
+            # _save_meta resets it from the writer thread
+            with self._meta_lock:
                 self._media_new += 1
 
     def _step(self, step: int | None) -> int:
-        """Return `step`, or the step of the latest `add_scalar` call when it is None."""
+        """Return `step`, or the latest `add_scalar` step when it is None."""
         return self._last_step if step is None else step
 
-    # -- files --------------------------------------------------------------------
-    def add_file(self, path: str | os.PathLike[str], name: str | None = None) -> Path | None:
+    # -- files
+    # --------------------------------------------------------------------
+    def add_file(
+        self, path: str | os.PathLike[str], name: str | None = None
+    ) -> Path | None:
         """Copy a file or folder into the run's `files/` folder.
 
-        Use it to keep config files in whatever format they come in (YAML, TOML,
-        Hydra's `.hydra/` folder, ...) or any other file next to the run. The viewer
-        lists every file in `files/` and diffs them between runs. A folder is copied
-        recursively. Each file is copied to a temporary name and moved into place
-        with `os.replace`, so readers never see a half-written file; existing files
-        with the same name are overwritten. Only rank 0 copies; the copy happens on
-        the calling thread.
+        Use it to keep config files in whatever format they come in (YAML,
+        TOML, Hydra's `.hydra/` folder, ...) or any other file next to the run.
+        The viewer lists every file in `files/` and diffs them between runs. A
+        folder is copied recursively. Each file is copied to a temporary name
+        and moved into place with `os.replace`, so readers never see a
+        half-written file; existing files with the same name are overwritten.
+        Only rank 0 copies; the copy happens on the calling thread.
 
         Args:
             path: File or folder to copy.
             name: Destination inside `files/`, such as `"config.yaml"` or
-                `"hydra/config.yaml"` (subfolders are created). Defaults to the base
-                name of `path`.
+                `"hydra/config.yaml"` (subfolders are created). Defaults to the
+                base name of `path`.
 
         Returns:
             The destination path, or None on a non-zero rank.
@@ -1688,7 +1907,8 @@ class Run:
 
         return dest
 
-    # -- artifacts ----------------------------------------------------------------
+    # -- artifacts
+    # ----------------------------------------------------------------
     def add_artifact(
         self,
         name: str,
@@ -1706,9 +1926,9 @@ class Run:
         The new version is recorded as an output of this run.
 
         Args:
-            name: Artifact name, sanitized to be safe as a folder name. A project
-                before a `/`, as in `"datasets/fineweb-edu"`, adds the version to
-                that project instead of this run's.
+            name: Artifact name, sanitized to be safe as a folder name. A
+                project before a `/`, as in `"datasets/fineweb-edu"`, adds the
+                version to that project instead of this run's.
             path: File or folder to copy, or to reference.
             type: Optional free-form type, such as `"model"` or `"dataset"`.
             metadata: Optional extra data stored in the manifest.
@@ -1716,9 +1936,10 @@ class Run:
                 modification time, instead of copying it.
             checksum: With `reference`, also hash every file (SHA-256).
             description: Optional free text saying what this version is.
-            step: The training step the version was made at, such as a checkpoint's.
-                The viewer's Select page lists the version next to that step; without
-                it, the step is guessed from when the version was made.
+            step: The training step the version was made at, such as a
+                checkpoint's. The viewer's Select page lists the version next
+                to that step; without it, the step is guessed from when the
+                version was made.
 
         Returns:
             The new artifact version.
@@ -1742,7 +1963,9 @@ class Run:
         )
 
         with self._meta_lock:
-            self._meta.setdefault("outputs", []).append(self._artifact_record(art, project, home))
+            self._meta.setdefault("outputs", []).append(
+                self._artifact_record(art, project, home)
+            )
             self._save_meta()
 
         return art
@@ -1750,13 +1973,13 @@ class Run:
     def use_artifact(self, ref: str) -> Artifact:
         """Resolve an artifact reference and record it as an input of this run.
 
-        A version whose files are missing or changed since it was made (checked by
-        size, without reading them) gives a warning.
+        A version whose files are missing or changed since it was made (checked
+        by size, without reading them) gives a warning.
 
         Args:
             ref: `"name"` or `"name:latest"` for the newest version, or
-                `"name:v2"` for a specific one. A project before the name, as in
-                `"datasets/fineweb-edu:v2"`, looks in that project.
+                `"name:v2"` for a specific one. A project before the name, as
+                in `"datasets/fineweb-edu:v2"`, looks in that project.
 
         Returns:
             The resolved artifact version.
@@ -1770,29 +1993,40 @@ class Run:
         _warn_if_changed(art)
 
         with self._meta_lock:
-            self._meta.setdefault("inputs", []).append(self._artifact_record(art, project, home))
+            self._meta.setdefault("inputs", []).append(
+                self._artifact_record(art, project, home)
+            )
             self._save_meta()
 
         return art
 
     def _artifact_project(self, project: str | None) -> Path:
-        """Return the folder of the project an artifact name points to; this run's by default."""
-        return self.project_dir if project is None else project_dir(project, self._root)
+        """Return the project folder an artifact name points to."""
+        return (
+            self.project_dir
+            if project is None
+            else project_dir(project, self._root)
+        )
 
-    def _artifact_record(self, art: Artifact, project: str | None, home: Path) -> dict[str, Any]:
-        """Return the `inputs`/`outputs` entry for `art`, with its project when it is another."""
+    def _artifact_record(
+        self, art: Artifact, project: str | None, home: Path
+    ) -> dict[str, Any]:
+        """Return the `inputs`/`outputs` entry for `art`, with its project."""
         record: dict[str, Any] = {"artifact": art.name, "version": art.version}
 
         if home.resolve() != self.project_dir.resolve():
             record["project"] = "/".join(home.relative_to(self._root).parts)
-            record["project_path"] = Path(os.path.relpath(home, self.project_dir)).as_posix()
+            record["project_path"] = Path(
+                os.path.relpath(home, self.project_dir)
+            ).as_posix()
 
         return record
 
-    # -- lifecycle ----------------------------------------------------------------
+    # -- lifecycle
+    # ----------------------------------------------------------------
     @property
     def summary(self) -> dict[str, dict[str, Any]]:
-        """Per-metric summary: `last`, `step`, `min`, `max`, `count`, `nonfinite`.
+        """Per-metric summary: `last`, `step`, `min`, `max`, `count`, ...
 
         Empty until something has been logged.
         """
@@ -1800,7 +2034,7 @@ class Run:
 
     @property
     def finished(self) -> bool:
-        """True once `finish` has been called (or the run was opened as a no-op)."""
+        """True once `finish` was called (or the run is a no-op)."""
         return self._finished
 
     def update_config(self, values: Any) -> None:
@@ -1834,7 +2068,8 @@ class Run:
             self._meta["config"] = self.config
             self._save_meta()
 
-    # -- timers -----------------------------------------------------------------
+    # -- timers
+    # -----------------------------------------------------------------
     def timer(
         self,
         name: str,
@@ -1846,27 +2081,29 @@ class Run:
     ) -> Timer:
         """Return the timer called `name`, to time a part of the training code.
 
-        Use it as a context manager, or call `start` and `stop`, which can be in
-        different methods: the same name always returns the same timer, so no
-        handle has to be kept.
+        Use it as a context manager, or call `start` and `stop`, which can be
+        in different methods: the same name always returns the same timer, so
+        no handle has to be kept.
 
-        Each stop logs one scalar, `<timing prefix>/<name>` (`timing/train/epoch`),
-        whose value is the duration in seconds and whose time is when the span
-        started. A helper job logs under `timing/<job>/<name>`. Stopping costs
-        about a microsecond and never blocks.
+        Each stop logs one scalar, `<timing prefix>/<name>`
+        (`timing/train/epoch`), whose value is the duration in seconds and
+        whose time is when the span started. A helper job logs under
+        `timing/<job>/<name>`. Stopping costs about a microsecond and never
+        blocks.
 
         Args:
-            name: The timer's name, such as `"train/epoch"` or `"callbacks/ema"`.
+            name: The timer's name, such as `"train/epoch"` or
+                `"callbacks/ema"`.
             step: Step for the next `stop` (or `flush`). Defaults to the run's
                 latest step, as for system metrics.
-            accumulate: Sum the spans and log their total (and their count) only on
-                `Timer.flush`, for a timer around every batch. Set with the first
-                call for this name.
+            accumulate: Sum the spans and log their total (and their count)
+                only on `Timer.flush`, for a timer around every batch. Set with
+                the first call for this name.
             all_ranks: Log from every rank, not only rank 0. Defaults to
                 `init`'s `timing_all_ranks`. Set with the first call.
-            sync: Synchronize CUDA at start and stop, so the time covers the GPU
-                work and not only its launch (only if PyTorch is imported). Set
-                with the first call.
+            sync: Synchronize CUDA at start and stop, so the time covers the
+                GPU work and not only its launch (only if PyTorch is imported).
+                Set with the first call.
 
         Returns:
             The `Timer`.
@@ -1883,28 +2120,44 @@ class Run:
         t = self._timers.get(name)
 
         if t is None:
-            if not isinstance(name, str) or not name.strip("/ ") or _CONTROL.search(name):
+            if (
+                not isinstance(name, str)
+                or not name.strip("/ ")
+                or _CONTROL.search(name)
+            ):
                 raise ValueError(f"invalid timer name {name!r}")
 
-            prefix = self.prefixes["timing"] + "/" + (f"{self.job}/" if self.job else "")
+            prefix = (
+                self.prefixes["timing"]
+                + "/"
+                + (f"{self.job}/" if self.job else "")
+            )
             t = self._timers[name] = Timer(
                 self,
                 name,
                 prefix + name,
                 accumulate=bool(accumulate),
-                all_ranks=self._timing_all_ranks if all_ranks is None else bool(all_ranks),
+                all_ranks=self._timing_all_ranks
+                if all_ranks is None
+                else bool(all_ranks),
                 sync=bool(sync),
             )
         else:
-            options = (("accumulate", accumulate), ("all_ranks", all_ranks), ("sync", sync))
+            options = (
+                ("accumulate", accumulate),
+                ("all_ranks", all_ranks),
+                ("sync", sync),
+            )
 
             for option, value in options:
                 if value is not None and getattr(t, option) != bool(value):
                     if (name, option) not in self._timer_warned:
                         self._timer_warned.add((name, option))
                         warnings.warn(
-                            f"{NAME}: timer {name!r} was created with {option}="
-                            f"{getattr(t, option)}; {option}={value} is ignored",
+                            f"{NAME}: timer {name!r} was created with "
+                            f"{option}="
+                            f"{getattr(t, option)}; {option}={value} is "
+                            "ignored",
                             RuntimeWarning,
                             stacklevel=2,
                         )
@@ -1915,7 +2168,12 @@ class Run:
         return t
 
     def _log_timer(
-        self, timer: Timer, step: int | None, started: float, seconds: float, count: int | None
+        self,
+        timer: Timer,
+        step: int | None,
+        started: float,
+        seconds: float,
+        count: int | None,
     ) -> None:
         """Queue one timer point; called by `Timer.stop` and `Timer.flush`."""
 
@@ -1932,7 +2190,9 @@ class Run:
         if count is not None:
             data[timer.key + COUNT] = count
 
-        writer.put_own_scalars(self._last_step if step is None else step, started, data)
+        writer.put_own_scalars(
+            self._last_step if step is None else step, started, data
+        )
 
     def flush(self) -> None:
         """Block until everything logged so far is written (rarely needed)."""
@@ -1952,14 +2212,15 @@ class Run:
         """Flush, close the log and mark the run finished. Safe to call twice.
 
         Called automatically at interpreter exit, on SIGTERM and by the context
-        manager. Rank 0 records the status, exit code and end time in `run.json`.
-        A run created with `compact=True` is then compacted into Parquet by rank 0;
-        in a multi-process run, once the other ranks' logs have ended (waiting up
-        to 10 s). If compaction fails, a warning is issued and the logs are left
-        intact.
+        manager. Rank 0 records the status, exit code and end time in
+        `run.json`. A run created with `compact=True` is then compacted into
+        Parquet by rank 0; in a multi-process run, once the other ranks' logs
+        have ended (waiting up to 10 s). If compaction fails, a warning is
+        issued and the logs are left intact.
 
         Args:
-            status: Final status, such as `"finished"`, `"crashed"` or `"killed"`.
+            status: Final status, such as `"finished"`, `"crashed"` or
+                `"killed"`.
             exit_code: Process exit code to record.
             error: Error text (e.g. a traceback) to record.
             _ended: End timestamp override, for tests.
@@ -1977,7 +2238,8 @@ class Run:
             _finishing.pop(self, None)
             self._finish_done.set()
 
-            if _sigterm_pending and not _finishing:  # a SIGTERM came while finishing
+            # a SIGTERM came while finishing
+            if _sigterm_pending and not _finishing:
                 _terminate()
 
     def _finish(
@@ -2038,15 +2300,20 @@ class Run:
             try:
                 from .compact import compact_run
             except ImportError:
-                return  # PyArrow/NumPy not installed: the viewer reads the log directly
+                # PyArrow/NumPy not installed: the viewer reads the log
+                # directly
+                return
 
             try:
                 compact_run(self.path)
             except Exception as exc:  # pragma: no cover
-                warnings.warn(f"{NAME}: compaction failed, logs are intact: {exc!r}", stacklevel=2)
+                warnings.warn(
+                    f"{NAME}: compaction failed, logs are intact: {exc!r}",
+                    stacklevel=2,
+                )
 
     def _other_ranks_ended(self, timeout: float = 10.0) -> bool:
-        """Wait for the newest log of every other rank to end; False if one does not.
+        """Wait for the other ranks' newest logs to end; False if one won't.
 
         Ranks that logged nothing have no log, so a run where only rank 0 logs
         (the default) never waits.
@@ -2057,14 +2324,17 @@ class Run:
 
         from .reader import LogFile
 
-        newest: dict[int, tuple[int, str]] = {}  # other rank -> (session, file name)
+        # other rank -> (session, file name)
+        newest: dict[int, tuple[int, str]] = {}
 
         for name in os.listdir(self.path):
             m = _LOG_RE.match(name)
 
             if m and int(m.group(1)) != self.dist.rank:
                 rank, session = int(m.group(1)), int(m.group(2))
-                newest[rank] = max(newest.get(rank, (session, name)), (session, name))
+                newest[rank] = max(
+                    newest.get(rank, (session, name)), (session, name)
+                )
 
         # only those logs are read, incrementally, and rank 0's own not at all
         logs = [LogFile(self.path / name) for _, name in newest.values()]
@@ -2083,7 +2353,7 @@ class Run:
             time.sleep(0.2)
 
     def _close_timers(self) -> None:
-        """Log what accumulating timers summed; drop timers still running, with a warning."""
+        """Log what accumulating timers summed; drop ones still running."""
         running = []
 
         for t in self._timers.values():
@@ -2096,7 +2366,8 @@ class Run:
 
         if running:
             warnings.warn(
-                f"{NAME}: timers still running at finish were not logged: {', '.join(running)}",
+                f"{NAME}: timers still running at finish were not logged: "
+                f"{', '.join(running)}",
                 RuntimeWarning,
                 stacklevel=3,
             )
@@ -2106,7 +2377,7 @@ class Run:
         self.finish()
 
     def _repr_html_(self) -> str:
-        """The run's summary, shown by Jupyter when a cell ends with the run."""
+        """The run's summary, shown by Jupyter when a cell ends with it."""
         from .notebook import live_run_html
 
         return live_run_html(self)
@@ -2116,15 +2387,20 @@ class Run:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:  # type: ignore[no-untyped-def]
-        """Finish the run, as crashed (or killed on Ctrl-C) if an exception escaped."""
+        """Finish the run, as crashed (or killed) if an exception escaped."""
 
         if exc_type is None:
             self.finish()
         else:
             full = "".join(traceback.format_exception(exc_type, exc, tb))
-            status = "killed" if issubclass(exc_type, KeyboardInterrupt) else "crashed"
+            status = (
+                "killed"
+                if issubclass(exc_type, KeyboardInterrupt)
+                else "crashed"
+            )
 
-            if self._console is not None:  # Python prints it only after the log is closed
+            # Python prints it only after the log is closed
+            if self._console is not None:
                 self._console.write(full)
 
             self.finish(status=status, exit_code=1, error=full[-4000:])
@@ -2166,40 +2442,45 @@ def init(
 ) -> Run:
     """Start (or resume) a run in `<dir>/<project>/runs/<run_id>/`.
 
-    Records config, git commit and diff, installed packages, GPUs, command line and
-    rank. Use as a context manager, or call `Run.finish` (also done at exit).
+    Records config, git commit and diff, installed packages, GPUs, command line
+    and rank. Use as a context manager, or call `Run.finish` (also done at
+    exit).
 
     Args:
-        project: Project name. Path separators (`/` or a backslash) nest projects in
-            sub-folders; each part is sanitized. Defaults to `"default"`.
-        run_name: Human-readable run name shown in the viewer. Many runs can share
-            it. Defaults to `"run"`.
+        project: Project name. Path separators (`/` or a backslash) nest
+            projects in sub-folders; each part is sanitized. Defaults to
+            `"default"`.
+        run_name: Human-readable run name shown in the viewer. Many runs can
+            share it. Defaults to `"run"`.
         config: Hyperparameters: a mapping, a dataclass instance, an OmegaConf
             config, an object with `to_dict()` or a namespace such as
-            `argparse.Namespace`. Saved in `run.json`. When resuming with no config,
-            the stored one is kept. To keep a config file as it is (YAML, TOML,
-            Hydra's `.hydra/` folder, ...), attach it with `Run.add_file`.
-        dir: Root folder for projects. Defaults to `$NUBOARD_DIR` or `./experiments`.
+            `argparse.Namespace`. Saved in `run.json`. When resuming with no
+            config, the stored one is kept. To keep a config file as it is
+            (YAML, TOML, Hydra's `.hydra/` folder, ...), attach it with
+            `Run.add_file`.
+        dir: Root folder for projects. Defaults to `$NUBOARD_DIR` or
+            `./experiments`.
         tags: Tags shown and searchable in the viewer.
         notes: Free-form notes.
         group: Group name, for runs that belong together (e.g. a sweep).
         run_id: Run id, which is also the run's folder name. Defaults to a new
-            `<YYYYmmddTHHMM>-<hash>` id such as `20261001T1833-48ad8bb2`, where the
-            hash is 8 random hex digits. Every rank of a distributed job
+            `<YYYYmmddTHHMM>-<hash>` id such as `20261001T1833-48ad8bb2`, where
+            the hash is 8 random hex digits. Every rank of a distributed job
             derives the same id.
         resume: What to do when `run_id` already exists: None raises, `"must"`
-            continues it and also requires it to exist, `"auto"` continues it if it
-            exists and creates it otherwise. Each continuation starts a new session.
-        job: Join the existing run `run_id` as a helper job of this name, such as
-            `"eval"` for a job that evaluates checkpoints while training goes on.
-            It logs into the same run without touching its status, heartbeat or
-            summary, which stay the main job's: its own state goes in
-            `jobs/<job>.json`, its console in `files/output.<job>.log` and its
-            system metrics under `system/<job>/`. None (or `"main"`) is the
+            continues it and also requires it to exist, `"auto"` continues it
+            if it exists and creates it otherwise. Each continuation starts a
+            new session.
+        job: Join the existing run `run_id` as a helper job of this name, such
+            as `"eval"` for a job that evaluates checkpoints while training
+            goes on. It logs into the same run without touching its status,
+            heartbeat or summary, which stay the main job's: its own state goes
+            in `jobs/<job>.json`, its console in `files/output.<job>.log` and
+            its system metrics under `system/<job>/`. None (or `"main"`) is the
             process that creates the run. Restarting a job continues it.
-        fork_from: `(parent_run_id, step)`. Copies the parent's rank 0 scalars up
-            to and including `step` into the new run, which then continues from
-            `step + 1`.
+        fork_from: `(parent_run_id, step)`. Copies the parent's rank 0 scalars
+            up to and including `step` into the new run, which then continues
+            from `step + 1`.
         capture_env: Record the git commit and diff, installed packages, GPUs,
             host and command line.
         code_dir: Folder of the training code, whose git repository is
@@ -2209,17 +2490,18 @@ def init(
         compact: On `finish`, compact a single-process run's logs into Parquet
             (only when PyArrow and NumPy are installed).
         flush_interval: Seconds between writes by the background thread.
-        heartbeat_interval: Seconds between heartbeat updates of `run.json`, which
-            the viewer uses to spot dead runs.
+        heartbeat_interval: Seconds between heartbeat updates of `run.json`,
+            which the viewer uses to spot dead runs.
         system_metrics: Log CPU, memory and GPU use as `system/` scalars, from
             local rank 0 of each machine. True for all of them, False for none,
             or a list of groups out of `"cpu"`, `"memory"` and `"gpu"`.
         system_devices: The devices the `gpu` group samples: a device name such
-            as `"cuda:0"` or `"mps"`, a list of them, or `"all"`. Any object whose
-            `str()` is a device name works too, such as a `torch.device`. CUDA
-            indices are those the script sees, after `CUDA_VISIBLE_DEVICES`, and
-            name the scalars (`cuda:1` logs `system/gpu1/...`). None, the default,
-            samples every GPU the process can use.
+            as `"cuda:0"` or `"mps"`, a list of them, or `"all"`. Any object
+            whose `str()` is a device name works too, such as a `torch.device`.
+            CUDA indices are those the script sees, after
+            `CUDA_VISIBLE_DEVICES`, and name the scalars (`cuda:1` logs
+            `system/gpu1/...`). None, the default, samples every GPU the
+            process can use.
         system_interval: Seconds between system samples.
         capture_console: Copy what the script prints to stdout and stderr into
             `files/output.log`, shown in the viewer's run details.
@@ -2227,9 +2509,10 @@ def init(
             Defaults to the one the run already uses when resuming, else
             `"system"`. Pass the same value on every rank.
         timing_prefix: First segment of the timer names (`timing/...`, see
-            `Run.timer`). Defaults as for `system_prefix`, with `"timing"`. Both
-            are recorded in `run.json`; runs logged with different prefixes do
-            not line up in the viewer's charts, so keep one choice per project.
+            `Run.timer`). Defaults as for `system_prefix`, with `"timing"`.
+            Both are recorded in `run.json`; runs logged with different
+            prefixes do not line up in the viewer's charts, so keep one choice
+            per project.
         timing_all_ranks: Default of `Run.timer`'s `all_ranks`: log timers from
             every rank, not only rank 0.
         _started: Start timestamp override, for tests.
@@ -2238,22 +2521,24 @@ def init(
         The new run.
 
     Raises:
-        FileExistsError: If `run_id` exists and `resume` is None, or if a run folder
-            differing only by case exists.
-        FileNotFoundError: If `resume="must"` and `run_id` does not exist, if the
-            `fork_from` parent does not exist, or if `job` is given and run `run_id`
-            does not exist.
-        RuntimeError: If `job` is already running on this run in another process.
-        TimeoutError: If a non-zero rank waits 120 s without rank 0 creating the
-            run folder.
+        FileExistsError: If `run_id` exists and `resume` is None, or if a run
+            folder differing only by case exists.
+        FileNotFoundError: If `resume="must"` and `run_id` does not exist, if
+            the `fork_from` parent does not exist, or if `job` is given and run
+            `run_id` does not exist.
+        RuntimeError: If `job` is already running on this run in another
+            process.
+        TimeoutError: If a non-zero rank waits 120 s without rank 0 creating
+            the run folder.
         TypeError: If `config` is of an unsupported type.
-        ValueError: If `system_metrics` names an unknown group, if `system_devices` names a
-            device that cannot be tracked, or if `system_prefix` or `timing_prefix` is not
-            one name segment.
+        ValueError: If `system_metrics` names an unknown group, if
+            `system_devices` names a device that cannot be tracked, or if
+            `system_prefix` or `timing_prefix` is not one name segment.
 
     Example:
         >>> import nuboard as nb
-        >>> with nb.init("my-project", run_name="baseline", config={"lr": 1e-3}) as run:
+        >>> cfg = {"lr": 1e-3}
+        >>> with nb.init("my-project", run_name="baseline", config=cfg) as run:
         ...     run.add_scalar({"loss": 0.5}, step=0)
     """
     return Run(
@@ -2296,7 +2581,7 @@ def add_artifact(
     description: str | None = None,
     dir: str | os.PathLike[str] | None = None,
 ) -> Artifact:
-    """Add a new artifact version without a run, such as a dataset no script produced.
+    """Add an artifact version without a run, such as a dataset.
 
     The version has no producing run. Inside a training script, use
     `Run.add_artifact` so the version is linked to the run.
@@ -2307,8 +2592,8 @@ def add_artifact(
         path: File or folder to copy, or to reference.
         type: Optional free-form type, such as `"dataset"`.
         metadata: Optional extra data stored in the manifest.
-        reference: Record where `path` is, with each file's size and modification
-            time, instead of copying it.
+        reference: Record where `path` is, with each file's size and
+            modification time, instead of copying it.
         checksum: With `reference`, also hash every file (SHA-256).
         description: Optional free text saying what this version is.
         dir: Root folder holding the projects, as in `init`.
@@ -2331,7 +2616,9 @@ def add_artifact(
     )
 
 
-def get_artifact(ref: str, *, dir: str | os.PathLike[str] | None = None) -> Artifact:
+def get_artifact(
+    ref: str, *, dir: str | os.PathLike[str] | None = None
+) -> Artifact:
     """Find an artifact version without a run, such as in a notebook.
 
     Nothing is recorded; inside a run, use `Run.use_artifact` so the run lists

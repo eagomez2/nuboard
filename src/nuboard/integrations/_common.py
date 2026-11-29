@@ -1,4 +1,4 @@
-"""The run an integration logs to: created on first use, resumed after a finish."""
+"""The run an integration logs to: created, or resumed after finish."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from ..run import Run
 
 
 def plain(params: Any) -> dict[str, Any]:
-    """Turn hyperparameters (a dict, `Namespace` or `AttributeDict`) into a plain dict.
+    """Turn hyperparameters (dict, `Namespace`, ...) into a plain dict.
 
     Nested namespaces and mappings become dicts. Other values are kept as they
     are: `run.json` stores what JSON can encode and the `repr` of the rest.
@@ -31,7 +31,7 @@ def plain(params: Any) -> dict[str, Any]:
 
 
 def numbers(values: Mapping[str, Any]) -> dict[str, Any]:
-    """Keep the values `add_scalar` takes: numbers, bools and tensor or array scalars."""
+    """Keep the values `add_scalar` takes: numbers, bools and scalars."""
     out: dict[str, Any] = {}
 
     for k, v in values.items():
@@ -74,16 +74,22 @@ class RunSlot:
 
         if self._run is None:
             kwargs = dict(self.init_kwargs)
-            config = {**plain(kwargs.pop("config", None) or {}), **self.pending_config}
+            config = {
+                **plain(kwargs.pop("config", None) or {}),
+                **self.pending_config,
+            }
             self.pending_config = {}
             self._run = Run(config=config or None, **kwargs)
         elif self.owned and self._run.finished and self._run.id:
             kwargs = {
                 k: v
                 for k, v in self.init_kwargs.items()
-                if k in ("project", "dir", "flush_interval", "heartbeat_interval")
+                if k
+                in ("project", "dir", "flush_interval", "heartbeat_interval")
             }
-            self._run = Run(run_id=self._run.id, resume="must", capture_env=False, **kwargs)
+            self._run = Run(
+                run_id=self._run.id, resume="must", capture_env=False, **kwargs
+            )
 
         return self._run
 
@@ -94,7 +100,7 @@ class RunSlot:
             self._run = None
 
     def configure(self, values: Mapping[str, Any]) -> None:
-        """Add settings to the config: kept for `init` if the run does not exist yet."""
+        """Add settings to the config, kept for `init` if no run exists yet."""
 
         if not values:
             return
@@ -108,4 +114,6 @@ class RunSlot:
         """Finish the run if this integration created it."""
 
         if self.owned and self._run is not None and not self._run.finished:
-            self._run.finish(status=status, exit_code=0 if status == "finished" else 1)
+            self._run.finish(
+                status=status, exit_code=0 if status == "finished" else 1
+            )

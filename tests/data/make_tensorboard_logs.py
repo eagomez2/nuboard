@@ -1,4 +1,4 @@
-"""Regenerate tests/data/tensorboard with the real writers (not needed to run tests).
+"""Regenerate tests/data/tensorboard with the real writers.
 
 Needs tensorflow-cpu, tensorboard, torch, tensorboardX and soundfile:
 
@@ -38,7 +38,9 @@ if which == "tf":
     w = tf.summary.create_file_writer(f"{out}/tf2/lr0.01/train")
 
     with w.as_default():
-        hp.hparams({"lr": 0.01, "optimizer": "adam", "layers": 3, "dropout_on": True})
+        hp.hparams(
+            {"lr": 0.01, "optimizer": "adam", "layers": 3, "dropout_on": True}
+        )
 
     w.close()
 elif which == "torch":

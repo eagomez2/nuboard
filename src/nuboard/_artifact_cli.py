@@ -1,4 +1,4 @@
-"""`nuboard artifact`: add, list and show artifact versions from the command line.
+"""`nuboard artifact`: add, list and show artifact versions.
 
 `add` takes every value as a flag, or asks for what is missing one field at a
 time. Each answer is checked as soon as it is entered, `<` goes back a field,
@@ -47,43 +47,49 @@ _CASTS = ("str", "int", "float", "bool", "json")
 BACK = "<"
 
 
-class Invalid(ValueError):
-    """A value that does not pass its check; the message says why and what to enter."""
+class InvalidValueError(ValueError):
+    """A value that fails its check; the message says what to enter."""
 
 
 def _in_run(pdir: Path, path: str) -> tuple[Path | None, str]:
-    """Return the run folder of `pdir` that `path` lies in and the path inside it, if any."""
+    """Return the run folder of `pdir` holding `path`, and the rest."""
 
     try:
         rel = _expand(path).resolve().relative_to((pdir / "runs").resolve())
     except (ValueError, OSError):
         return None, ""
 
-    if len(rel.parts) < 2 or not (pdir / "runs" / rel.parts[0] / "run.json").is_file():
+    if (
+        len(rel.parts) < 2
+        or not (pdir / "runs" / rel.parts[0] / "run.json").is_file()
+    ):
         return None, ""
 
     return pdir / "runs" / rel.parts[0], "/".join(rel.parts[1:])
 
 
-# -- checks, shared by flags and prompts ---------------------------------------------
+# -- checks, shared by flags and prompts
+# ---------------------------------------------
 
 
 def check_name(text: str) -> str:
     """Return `project/name` cleaned of surrounding space and slashes.
 
     Raises:
-        Invalid: If there is no project, or a part has characters other than
-            letters, digits, `.`, `_` and `-`.
+        InvalidValueError: If there is no project, or a part has characters
+            other than letters, digits, `.`, `_` and `-`.
     """
     value = text.strip().strip("/")
     parts = value.split("/")
 
     if len(parts) < 2:
-        raise Invalid("give the project too, as in datasets/fineweb-edu")
+        raise InvalidValueError(
+            "give the project too, as in datasets/fineweb-edu"
+        )
 
     for part in parts:
         if not _PART.match(part):
-            raise Invalid(
+            raise InvalidValueError(
                 f"{part!r}: use letters, digits, '.', '_' and '-' (up to 64), "
                 "starting with a letter or digit"
             )
@@ -92,28 +98,29 @@ def check_name(text: str) -> str:
 
 
 def check_path(text: str) -> str:
-    """Return the path as written, after checking that it exists and holds files.
+    """Return the path as written, after checking that it holds files.
 
     `~` and environment variables are expanded for the check but kept in the
     returned text, so a reference can keep them.
 
     Raises:
-        Invalid: If the path is empty, does not exist, or is an empty folder.
+        InvalidValueError: If the path is empty, does not exist, or is an empty
+            folder.
     """
     value = text.strip()
 
     if not value:
-        raise Invalid("enter the file or folder to add")
+        raise InvalidValueError("enter the file or folder to add")
 
     path = _expand(value)
 
     if not path.exists():
         unset = re.search(r"\$\{?(\w+)", str(path))
         hint = f" ({unset.group(1)} is not set)" if unset else ""
-        raise Invalid(f"{value} does not exist{hint}")
+        raise InvalidValueError(f"{value} does not exist{hint}")
 
     if path.is_dir() and not any(p.is_file() for p in path.rglob("*")):
-        raise Invalid(f"{value} has no files")
+        raise InvalidValueError(f"{value} has no files")
 
     return value
 
@@ -122,29 +129,32 @@ def check_store(text: str) -> str:
     """Return `"copy"` or `"reference"`, accepting any prefix such as `r`.
 
     Raises:
-        Invalid: If the text is neither.
+        InvalidValueError: If the text is neither.
     """
     value = text.strip().lower()
     hits = [s for s in STORES if value and s.startswith(value)]
 
     if len(hits) != 1:
-        raise Invalid("enter copy (store a copy) or reference (record where it is)")
+        raise InvalidValueError(
+            "enter copy (store a copy) or reference (record where it is)"
+        )
 
     return hits[0]
 
 
 def check_type(text: str) -> str:
-    """Return the type: one of `TYPES` (a unique prefix completes it) or any other word.
+    """Return the type: one of `TYPES` (or a unique prefix), or a word.
 
-    Any type is accepted, as `log_artifact` accepts one; `TYPES` are only suggestions.
+    Any type is accepted, as `log_artifact` accepts one; `TYPES` are only
+    suggestions.
 
     Raises:
-        Invalid: If the text is empty or has spaces.
+        InvalidValueError: If the text is empty or has spaces.
     """
     value = text.strip()
 
     if not value or any(c.isspace() for c in value):
-        raise Invalid(f"enter one word, such as {', '.join(TYPES)}")
+        raise InvalidValueError(f"enter one word, such as {', '.join(TYPES)}")
 
     hits = [t for t in TYPES if t.startswith(value.lower())]
 
@@ -155,21 +165,24 @@ def check_description(text: str) -> str:
     """Return the description, which may not be empty.
 
     Raises:
-        Invalid: If it is empty.
+        InvalidValueError: If it is empty.
     """
     value = " ".join(text.split())
 
     if not value:
-        raise Invalid("say in a few words what this version is; it is what you will read later")
+        raise InvalidValueError(
+            "say in a few words what this version is; it is what you will "
+            "read later"
+        )
 
     return value
 
 
 def check_yes_no(text: str) -> bool:
-    """Return True for yes and False for no (`y`, `yes`, `n`, `no`, `true`, `false`).
+    """Return True for yes, False for no (`y`, `yes`, `n`, `no`, ...).
 
     Raises:
-        Invalid: If the text is neither.
+        InvalidValueError: If the text is neither.
     """
     value = text.strip().lower()
 
@@ -179,17 +192,18 @@ def check_yes_no(text: str) -> bool:
     if value in ("n", "no", "false"):
         return False
 
-    raise Invalid("enter y or n")
+    raise InvalidValueError("enter y or n")
 
 
 def parse_value(text: str, cast: str | None = None) -> Any:
-    """Return a metadata value with its type: given by `cast`, or read from the text.
+    """Return a metadata value with its type, from `cast` or the text.
 
     Without `cast`, `true`/`false` become booleans, whole numbers ints, other
     numbers floats, and anything else stays text.
 
     Raises:
-        Invalid: If `cast` is unknown or the text cannot be read as it.
+        InvalidValueError: If `cast` is unknown or the text cannot be read as
+            it.
     """
     value = text.strip()
 
@@ -206,7 +220,9 @@ def parse_value(text: str, cast: str | None = None) -> Any:
         return value
 
     if cast not in _CASTS:
-        raise Invalid(f"unknown type {cast!r}; use one of {', '.join(_CASTS)}")
+        raise InvalidValueError(
+            f"unknown type {cast!r}; use one of {', '.join(_CASTS)}"
+        )
 
     try:
         if cast == "str":
@@ -222,26 +238,31 @@ def parse_value(text: str, cast: str | None = None) -> Any:
             return check_yes_no(value)
 
         return json.loads(value)
-    except (ValueError, Invalid):
-        raise Invalid(f"{value!r} is not a valid {cast}") from None
+    except (ValueError, InvalidValueError):
+        raise InvalidValueError(f"{value!r} is not a valid {cast}") from None
 
 
 def parse_meta(item: str) -> tuple[str, Any]:
     """Return `(key, value)` from `key=value` or `key:type=value`.
 
     Raises:
-        Invalid: If there is no `=`, the key has other characters than letters,
-            digits, `_`, `.`, `/` and `-`, or the value does not match its type.
+        InvalidValueError: If there is no `=`, the key has other characters
+            than letters, digits, `_`, `.`, `/` and `-`, or the value does not
+            match its type.
     """
     key, sep, value = item.partition("=")
 
     if not sep:
-        raise Invalid("write it as key=value, or key:int=value to set the type")
+        raise InvalidValueError(
+            "write it as key=value, or key:int=value to set the type"
+        )
 
     key, _, cast = key.strip().partition(":")
 
     if not _KEY.match(key):
-        raise Invalid(f"{key!r}: keys use letters, digits, '_', '.', '/' and '-'")
+        raise InvalidValueError(
+            f"{key!r}: keys use letters, digits, '_', '.', '/' and '-'"
+        )
 
     return key, parse_value(value, cast or None)
 
@@ -259,7 +280,7 @@ def type_name(value: Any) -> str:
 
 
 def scan(path: str) -> tuple[int, int]:
-    """Return `(files, bytes)` under a path, as written (with `~` or variables)."""
+    """Return `(files, bytes)` under a path as written (`~`, `$VAR`)."""
     root = _expand(path)
 
     if root.is_file():
@@ -283,14 +304,19 @@ def fmt_bytes(n: float) -> str:
 
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":
-            return f"{n:.0f} {unit}" if unit == "B" or n >= 10 else f"{n:.1f} {unit}"
+            return (
+                f"{n:.0f} {unit}"
+                if unit == "B" or n >= 10
+                else f"{n:.1f} {unit}"
+            )
 
         n /= 1024
 
     return f"{n:.0f} TB"  # pragma: no cover
 
 
-# -- the draft and its steps -----------------------------------------------------------
+# -- the draft and its steps
+# -----------------------------------------------------------
 
 
 @dataclass
@@ -306,7 +332,7 @@ class Draft:
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def missing(self) -> list[str]:
-        """Return the required fields still empty, in the order they are asked."""
+        """Return the required fields still empty, in the asked order."""
         required = ["name", "path", "store", "type", "description"]
         return [f for f in required if getattr(self, f) is None]
 
@@ -324,15 +350,27 @@ class Step:
 STEPS = [
     Step("name", "Project/name", check_name, "such as datasets/fineweb-edu"),
     Step("path", "Path", check_path, "the file or folder; ~ and $VARS work"),
-    Step("store", "Store", check_store, "copy, or reference to leave the files where they are"),
+    Step(
+        "store",
+        "Store",
+        check_store,
+        "copy, or reference to leave the files where they are",
+    ),
     Step("type", "Type", check_type, " | ".join(TYPES) + ", or any word"),
-    Step("description", "Description", check_description, "what this version is"),
-    Step("checksum", "Hash every file?", check_yes_no, "y reads all the data once; n is quick"),
+    Step(
+        "description", "Description", check_description, "what this version is"
+    ),
+    Step(
+        "checksum",
+        "Hash every file?",
+        check_yes_no,
+        "y reads all the data once; n is quick",
+    ),
 ]
 
 
 class Prompter:
-    """Ask for the fields of a `Draft` one at a time, with checks, going back and review.
+    """Ask for a `Draft`'s fields one at a time, with checks and review.
 
     Args:
         draft: The values given so far; they are the defaults.
@@ -355,12 +393,16 @@ class Prompter:
         self._scanned: dict[str, tuple[int, int]] = {}
 
     def _steps(self) -> list[str]:
-        """Return the step keys for the current draft; checksum only for references."""
-        keys = [s.key for s in STEPS if s.key != "checksum" or self.draft.store == "reference"]
+        """Return the step keys of the draft; checksum only for references."""
+        keys = [
+            s.key
+            for s in STEPS
+            if s.key != "checksum" or self.draft.store == "reference"
+        ]
         return [*keys, "metadata", "review"]
 
     def run(self) -> bool:
-        """Ask until the draft is reviewed. Returns True to write it, False to quit."""
+        """Ask until the draft is reviewed; True writes it, False quits."""
         steps = self._steps()
         missing = self.draft.missing()
         i = steps.index(missing[0]) if missing else steps.index("review")
@@ -394,10 +436,14 @@ class Prompter:
                 i += 1
 
     def _field(self, key: str) -> str | None:
-        """Ask one field until it passes its check; return `BACK` to go back."""
+        """Ask one field until it passes its check; `BACK` goes back."""
         step = next(s for s in STEPS if s.key == key)
         current = getattr(self.draft, key)
-        shown = {True: "y", False: "n"}.get(current, current) if current is not None else None
+        shown = (
+            {True: "y", False: "n"}.get(current, current)
+            if current is not None
+            else None
+        )
 
         if key == "checksum" and shown is None:
             shown = "n"
@@ -417,7 +463,7 @@ class Prompter:
 
             try:
                 value = step.check(answer)
-            except Invalid as exc:
+            except InvalidValueError as exc:
                 self.say(f"  ✗ {exc}")
                 continue
 
@@ -427,7 +473,10 @@ class Prompter:
                 files, size = self._scan(value)
                 self.say(f"  ✓ {files:,} files, {fmt_bytes(size)}")
             elif key == "name":
-                self.say(f"  ✓ will be {value.rpartition('/')[2]}:v{self._next_version()}")
+                self.say(
+                    "  ✓ will be "
+                    f"{value.rpartition('/')[2]}:v{self._next_version()}"
+                )
 
             if key == "store" and value == "copy":
                 self.draft.checksum = None
@@ -435,10 +484,11 @@ class Prompter:
             return None
 
     def _metadata(self) -> str | None:
-        """Edit the metadata list until Enter on an empty line; return `BACK` to go back."""
+        """Edit the metadata until Enter on an empty line; `BACK` goes back."""
         self.say("Metadata (optional)")
         self.say(
-            "  key=value adds or replaces · 2 key=value edits line 2 · -2 deletes line 2 · "
+            "  key=value adds or replaces · 2 key=value edits line 2 · -2 "
+            "deletes line 2 · "
             "key:int=5 sets the type · < back · Enter when done"
         )
 
@@ -458,14 +508,16 @@ class Prompter:
 
             try:
                 self._edit_metadata(answer, items)
-            except Invalid as exc:
+            except InvalidValueError as exc:
                 self.say(f"  ✗ {exc}")
 
-    def _edit_metadata(self, answer: str, items: list[tuple[str, Any]]) -> None:
+    def _edit_metadata(
+        self, answer: str, items: list[tuple[str, Any]]
+    ) -> None:
         """Apply one metadata command: add, edit line N or delete line N.
 
         Raises:
-            Invalid: If the line number or the entry is not valid.
+            InvalidValueError: If the line number or the entry is not valid.
         """
         m = re.match(r"^(-?)(\d+)(?:\s+(.*))?$", answer)
 
@@ -477,7 +529,7 @@ class Prompter:
         n = int(m.group(2))
 
         if not 1 <= n <= len(items):
-            raise Invalid(f"there is no line {n}")
+            raise InvalidValueError(f"there is no line {n}")
 
         old = items[n - 1][0]
 
@@ -486,7 +538,9 @@ class Prompter:
             return
 
         if not m.group(3):
-            raise Invalid(f"write the new entry after the number, as in {n} {old}=value")
+            raise InvalidValueError(
+                f"write the new entry after the number, as in {n} {old}=value"
+            )
 
         key, value = parse_meta(m.group(3))
         rebuilt = {}
@@ -500,7 +554,7 @@ class Prompter:
         self.draft.metadata = rebuilt
 
     def _review(self, steps: list[str]) -> str:
-        """Show the draft; return `"write"`, `"quit"`, `BACK` or the step to change."""
+        """Show the draft; return `"write"`, `"quit"`, `BACK` or a step."""
         fields = [s for s in steps if s != "review"]
         self.say("")
         self.say("Review")
@@ -510,7 +564,8 @@ class Prompter:
 
         while True:
             answer = self.ask(
-                f"Write it? y = write · 1-{len(fields)} = change · < back · q = quit: "
+                f"Write it? y = write · 1-{len(fields)} = change · < back · "
+                "q = quit: "
             )
             answer = answer.strip().lower()
 
@@ -546,7 +601,10 @@ class Prompter:
             if not d.metadata:
                 return "none"
 
-            return ", ".join(f"{k}={json.dumps(v)} ({type_name(v)})" for k, v in d.metadata.items())
+            return ", ".join(
+                f"{k}={json.dumps(v)} ({type_name(v)})"
+                for k, v in d.metadata.items()
+            )
 
         return str(getattr(d, key))
 
@@ -565,33 +623,51 @@ class Prompter:
         return (_versions(adir) or [0])[-1] + 1
 
 
-# -- subcommands -------------------------------------------------------------------------
+# -- subcommands
+# -------------------------------------------------------------------------
 
 
 def add_parser(sub: Any, env_prefix: str, default_root: str) -> None:
-    """Add `artifact add`, `ls`, `show`, `unlink` and `restore` to the command line."""
+    """Add the `artifact` subcommands to the command line."""
     p = sub.add_parser(
         "artifact",
         help="add, list, show, unlink and restore artifact versions",
-        description="Add, list, show, unlink and restore artifact versions without writing Python.",
+        description="Add, list, show, unlink and restore artifact versions "
+        "without writing Python.",
     )
     asub = p.add_subparsers(dest="artifact_cmd", required=True)
-    root_help = f"root folder for projects (default: ${env_prefix}_DIR or ./{default_root})"
+    root_help = (
+        f"root folder for projects (default: ${env_prefix}_DIR or "
+        f"./{default_root})"
+    )
 
     a = asub.add_parser(
         "add",
         help="add a version; asks for what is missing",
-        description="Add a version of an artifact. Every value can be given as a flag; in a "
-        "terminal, what is missing is asked for one field at a time, each checked as it is "
-        "entered (< goes back), and nothing is written until you confirm the review. "
+        description="Add a version of an artifact. Every value can be given "
+        "as a flag; in a "
+        "terminal, what is missing is asked for one field at a time, each "
+        "checked as it is "
+        "entered (< goes back), and nothing is written until you confirm the "
+        "review. "
         "Without a terminal, or with --no-input, missing values are an error.",
     )
-    a.add_argument("name", nargs="?", help="project/name, such as datasets/fineweb-edu")
+    a.add_argument(
+        "name", nargs="?", help="project/name, such as datasets/fineweb-edu"
+    )
     a.add_argument("path", nargs="?", help="the file or folder")
     store = a.add_mutually_exclusive_group()
-    store.add_argument("--reference", action="store_true", help="record where the files are")
-    store.add_argument("--copy", action="store_true", help="store a copy of the files")
-    a.add_argument("-t", "--type", help=" | ".join(TYPES) + ", or any word, such as tokenizer")
+    store.add_argument(
+        "--reference", action="store_true", help="record where the files are"
+    )
+    store.add_argument(
+        "--copy", action="store_true", help="store a copy of the files"
+    )
+    a.add_argument(
+        "-t",
+        "--type",
+        help=" | ".join(TYPES) + ", or any word, such as tokenizer",
+    )
     a.add_argument("-d", "--description", help="what this version is")
     a.add_argument(
         "-m",
@@ -602,29 +678,51 @@ def add_parser(sub: Any, env_prefix: str, default_root: str) -> None:
         help="metadata; repeat for several; KEY:int=VALUE sets the type",
     )
     a.add_argument("--meta-file", help="a JSON object of metadata")
-    a.add_argument("--checksum", action="store_true", help="with --reference, also hash every file")
+    a.add_argument(
+        "--checksum",
+        action="store_true",
+        help="with --reference, also hash every file",
+    )
     a.add_argument("--dir", default=None, help=root_help)
-    a.add_argument("--dry-run", action="store_true", help="check and show, but write nothing")
-    a.add_argument("--no-input", action="store_true", help="never ask; missing values are errors")
+    a.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="check and show, but write nothing",
+    )
+    a.add_argument(
+        "--no-input",
+        action="store_true",
+        help="never ask; missing values are errors",
+    )
 
     ls = asub.add_parser("ls", help="list artifact versions")
     ls.add_argument("project", nargs="?", help="only this project")
-    ls.add_argument("--unlinked", action="store_true", help="also list unlinked versions")
+    ls.add_argument(
+        "--unlinked", action="store_true", help="also list unlinked versions"
+    )
     ls.add_argument("--dir", default=None, help=root_help)
 
     show = asub.add_parser("show", help="show a version and check its files")
-    show.add_argument("ref", help="project/name, project/name:latest or project/name:v2")
+    show.add_argument(
+        "ref", help="project/name, project/name:latest or project/name:v2"
+    )
     show.add_argument("--dir", default=None, help=root_help)
 
     un = asub.add_parser(
         "unlink",
         help="hide a version; nothing is deleted",
-        description="Unlink a version, as Unlink does in the viewer: its folder moves to "
-        "artifacts/.unlinked/ in the project, referenced data is never touched, and "
+        description="Unlink a version, as Unlink does in the viewer: its "
+        "folder moves to "
+        "artifacts/.unlinked/ in the project, referenced data is never "
+        "touched, and "
         "`artifact restore` brings it back. Its number is not reused.",
     )
     un.add_argument("ref", help="project/name:v2, or project/name with --all")
-    un.add_argument("--all", action="store_true", help="unlink every version of the artifact")
+    un.add_argument(
+        "--all",
+        action="store_true",
+        help="unlink every version of the artifact",
+    )
     un.add_argument("--dir", default=None, help=root_help)
 
     re_ = asub.add_parser("restore", help="bring back an unlinked version")
@@ -644,8 +742,8 @@ def main(
         args: The parsed command line.
         ask: Reads one answer (`input`); for tests.
         say: Writes one line (`print`); for tests.
-        interactive: Whether prompts may be shown. Defaults to whether stdin and
-            stdout are terminals.
+        interactive: Whether prompts may be shown. Defaults to whether stdin
+            and stdout are terminals.
 
     Returns:
         The exit code: 0 on success, 1 when nothing was written by choice or a
@@ -684,20 +782,26 @@ def _from_flags(args: argparse.Namespace) -> tuple[Draft, list[str]]:
         if value is not None:
             try:
                 setattr(draft, key, check(value))
-            except Invalid as exc:
+            except InvalidValueError as exc:
                 errors.append(f"{key}: {exc}")
 
-    draft.store = "reference" if args.reference else "copy" if args.copy else None
+    draft.store = (
+        "reference" if args.reference else "copy" if args.copy else None
+    )
 
     if args.checksum:
         if args.copy:
-            errors.append("--checksum: copies are always hashed; use it with --reference")
+            errors.append(
+                "--checksum: copies are always hashed; use it with --reference"
+            )
         else:
             draft.checksum = True
 
     if args.meta_file:
         try:
-            loaded = json.loads(Path(args.meta_file).read_text(encoding="utf-8"))
+            loaded = json.loads(
+                Path(args.meta_file).read_text(encoding="utf-8")
+            )
         except (OSError, ValueError) as exc:
             errors.append(f"--meta-file: {exc}")
         else:
@@ -714,7 +818,7 @@ def _from_flags(args: argparse.Namespace) -> tuple[Draft, list[str]]:
         try:
             k, v = parse_meta(item)
             draft.metadata[k] = v
-        except Invalid as exc:
+        except InvalidValueError as exc:
             errors.append(f"--meta {item}: {exc}")
 
     return draft, errors
@@ -727,7 +831,7 @@ def _add(
     say: Callable[[str], None],
     interactive: bool,
 ) -> int:
-    """Run `artifact add`: check the flags, ask for what is missing, then write."""
+    """Run `artifact add`: check flags, ask for what is missing, write."""
     draft, errors = _from_flags(args)
 
     if errors:
@@ -766,14 +870,18 @@ def _add(
     files, size = scan(draft.path or "")
 
     if args.dry_run:
-        say(f"Would add {draft.name} ({draft.store}, {files:,} files, {fmt_bytes(size)})")
+        say(
+            f"Would add {draft.name} ({draft.store}, {files:,} files, "
+            f"{fmt_bytes(size)})"
+        )
         say("Nothing written (--dry-run).")
         return 0
 
     run_dir, rel = _in_run(project_dir(project or "", root), draft.path or "")
 
     try:
-        if run_dir is not None:  # a run's own files: the run is recorded as the producer
+        # a run's own files: the run is recorded as the producer
+        if run_dir is not None:
             art = promote_run_path(
                 run_dir,
                 rel,
@@ -800,7 +908,10 @@ def _add(
         say(f"error: {exc}")
         return 2
 
-    say(f"Added {project}/{art.ref} ({draft.store}, {files:,} files, {fmt_bytes(size)})")
+    say(
+        f"Added {project}/{art.ref} ({draft.store}, {files:,} files, "
+        f"{fmt_bytes(size)})"
+    )
 
     if art.manifest.get("reference"):
         say(f"  path  {art.manifest['reference']}")
@@ -810,7 +921,7 @@ def _add(
 
 
 def _readline() -> None:
-    """Load line editing (arrow keys, history) for the prompts, where Python has it."""
+    """Load line editing (arrows, history) for prompts, if available."""
 
     try:
         import readline  # noqa: F401
@@ -818,13 +929,26 @@ def _readline() -> None:
         pass
 
 
-def _ls(root: Path, project: str | None, say: Callable[[str], None], unlinked: bool = False) -> int:
-    """List artifact versions, newest first within each name; unlinked ones on request."""
-    folders = [project_dir(project, root)] if project else find_artifact_projects(root)
+def _ls(
+    root: Path,
+    project: str | None,
+    say: Callable[[str], None],
+    unlinked: bool = False,
+) -> int:
+    """List artifact versions, newest first per name; unlinked on request."""
+    folders = (
+        [project_dir(project, root)]
+        if project
+        else find_artifact_projects(root)
+    )
     rows = []
 
     for folder in folders:
-        name = folder.relative_to(root).as_posix() if folder != root else root.name
+        name = (
+            folder.relative_to(root).as_posix()
+            if folder != root
+            else root.name
+        )
 
         for a in list_artifacts(folder):
             rows.append((name, a, False))
@@ -842,10 +966,13 @@ def _ls(root: Path, project: str | None, say: Callable[[str], None], unlinked: b
         m = a.manifest
         size = sum(int(f.get("size") or 0) for f in m.get("files") or [])
         store = "ref " if m.get("reference") else "copy"
-        when = _dt.datetime.fromtimestamp(m.get("created") or 0).strftime("%Y-%m-%d")
+        when = _dt.datetime.fromtimestamp(m.get("created") or 0).strftime(
+            "%Y-%m-%d"
+        )
         ref = f"{proj}/{a.ref}" + (" (unlinked)" if hidden else "")
         say(
-            f"{ref:<36} {m.get('type') or '-':<11} {store} {fmt_bytes(size):>8}  {when}  "
+            f"{ref:<36} {m.get('type') or '-':<11} {store} "
+            f"{fmt_bytes(size):>8}  {when}  "
             f"{(m.get('description') or '')[:50]}"
         )
 
@@ -865,17 +992,24 @@ def _show(root: Path, ref: str, say: Callable[[str], None]) -> int:
     m = art.manifest
     by = m.get("created_by") or {}
     size = sum(int(f.get("size") or 0) for f in m.get("files") or [])
-    created = _dt.datetime.fromtimestamp(m.get("created") or 0).strftime("%Y-%m-%d %H:%M")
+    created = _dt.datetime.fromtimestamp(m.get("created") or 0).strftime(
+        "%Y-%m-%d %H:%M"
+    )
     say(f"{project or 'default'}/{art.ref}")
     rows = [
         ("type", m.get("type") or "-"),
         ("description", m.get("description") or "-"),
         (
             "stored",
-            f"reference to {m['reference']}" if m.get("reference") else f"copy in {art.files}",
+            f"reference to {m['reference']}"
+            if m.get("reference")
+            else f"copy in {art.files}",
         ),
         ("files", f"{len(m.get('files') or []):,}, {fmt_bytes(size)}"),
-        ("created", f"{created} by {by.get('user') or '?'}@{by.get('host') or '?'}"),
+        (
+            "created",
+            f"{created} by {by.get('user') or '?'}@{by.get('host') or '?'}",
+        ),
         ("producer", m.get("producer_run") or "none (added outside a run)"),
     ]
 
@@ -900,7 +1034,13 @@ def _show(root: Path, ref: str, say: Callable[[str], None]) -> int:
     return 0
 
 
-def _unlink(root: Path, ref: str, say: Callable[[str], None], restore: bool, every: bool) -> int:
+def _unlink(
+    root: Path,
+    ref: str,
+    say: Callable[[str], None],
+    restore: bool,
+    every: bool,
+) -> int:
     """Unlink one version (or with `every`, all of them), or restore one."""
     project, name, version = split_ref(ref)
     m = re.match(r"^v(\d+)$", version)
@@ -929,6 +1069,9 @@ def _unlink(root: Path, ref: str, say: Callable[[str], None], restore: bool, eve
         return 1
 
     for v in done:
-        say(f"✓ unlinked {shown}:v{v}; `artifact restore {shown}:v{v}` brings it back")
+        say(
+            f"✓ unlinked {shown}:v{v}; `artifact restore {shown}:v{v}` "
+            "brings it back"
+        )
 
     return 0

@@ -1,4 +1,4 @@
-"""Versioned artifacts: `<project>/artifacts/<name>/v<N>/` plus `manifest.json`.
+"""Versioned artifacts: `<project>/artifacts/<name>/v<N>/`, manifest.
 
 A version either holds a copy of its files in `files/`, or is a reference: it
 records where the files live (`reference`) and a fingerprint of each file
@@ -42,9 +42,9 @@ from ._meta import ENV_PREFIX, NAME
 
 _VERSION_RE = re.compile(r"^v(\d+)$")
 UNLINKED = ".unlinked"
-"""Folder under `<project>/artifacts/` that holds unlinked versions, by artifact name."""
+"""Folder under `<project>/artifacts/` holding unlinked versions."""
 DATA_ENV = f"{ENV_PREFIX}_DATA_DIR"
-"""Environment variable naming each machine's data folder, for portable references."""
+"""Variable naming each machine's data folder, for portable refs."""
 _UNSET_RE = re.compile(r"\$\{?(\w+)")
 
 
@@ -52,19 +52,20 @@ _UNSET_RE = re.compile(r"\$\{?(\w+)")
 class Artifact:
     """One version of a named artifact stored in a project.
 
-    A version is a set of files, even when it holds one. It reads like a mapping
-    from each file's path inside the version (as listed in the manifest, with `/`
-    separators, such as `"best.pt"` or `"train/shard-000.bin"`) to the file on
-    this machine: `art["best.pt"]`, `"best.pt" in art`, `list(art)`, `len(art)`.
-    Only listed files are keys; other files in the same folder are not.
+    A version is a set of files, even when it holds one. It reads like a
+    mapping from each file's path inside the version (as listed in the
+    manifest, with `/` separators, such as `"best.pt"` or
+    `"train/shard-000.bin"`) to the file on this machine: `art["best.pt"]`,
+    `"best.pt" in art`, `list(art)`, `len(art)`. Only listed files are keys;
+    other files in the same folder are not.
 
     Attributes:
         name: The artifact's (sanitized) name.
         version: Version number, starting at 1.
         path: The version's folder, `<project>/artifacts/<name>/v<version>/`.
-        manifest: Contents of the version's `manifest.json`: name, version, type,
-            metadata, the files with their size and SHA-256, creation time and the id
-            of the run that produced it.
+        manifest: Contents of the version's `manifest.json`: name, version,
+            type, metadata, the files with their size and SHA-256, creation
+            time and the id of the run that produced it.
     """
 
     name: str
@@ -80,26 +81,32 @@ class Artifact:
     @property
     def project_dir(self) -> Path:
         """The project the version belongs to, linked or unlinked."""
-        up = self.path.parent.parent  # <project>/artifacts or <project>/artifacts/.unlinked
+        # <project>/artifacts or <project>/artifacts/.unlinked
+        up = self.path.parent.parent
         return up.parent.parent if up.name == UNLINKED else up.parent
 
     @property
     def in_project(self) -> bool:
         """True for a reference stored relative to the project folder."""
         m = self.manifest
-        return bool(m.get("reference")) and m.get("reference_base") == "project"
+        return (
+            bool(m.get("reference")) and m.get("reference_base") == "project"
+        )
 
     def _resolve(self, stored: str) -> Path:
         """Return a stored path as a path on this machine."""
-        return self.project_dir / stored if self.in_project else _expand(stored)
+        return (
+            self.project_dir / stored if self.in_project else _expand(stored)
+        )
 
     @property
     def reference(self) -> Path | None:
         """The referenced file or folder, or None if the version holds a copy.
 
-        Environment variables in the stored path, such as `${NUBOARD_DATA_DIR}`,
-        are expanded with this machine's values; a path relative to the project
-        (`reference_base` is `"project"`) is taken from the project folder.
+        Environment variables in the stored path, such as
+        `${NUBOARD_DATA_DIR}`, are expanded with this machine's values; a path
+        relative to the project (`reference_base` is `"project"`) is taken from
+        the project folder.
         """
         ref = self.manifest.get("reference")
         return self._resolve(ref) if ref else None
@@ -108,24 +115,30 @@ class Artifact:
     def files(self) -> Path:
         """Folder holding the artifact's files.
 
-        For a copy this is `<version>/files/`; for a reference to a folder it is
-        that folder, and for a reference to one file the folder holding it, so
-        `files / <name>` reaches each listed file either way.
+        For a copy this is `<version>/files/`; for a reference to a folder it
+        is that folder, and for a reference to one file the folder holding it,
+        so `files / <name>` reaches each listed file either way.
         """
         ref = self.reference
 
         if ref is None:
             return self.path / "files"
 
-        return self._resolve(self.manifest.get("root") or self.manifest["reference"])
+        return self._resolve(
+            self.manifest.get("root") or self.manifest["reference"]
+        )
 
     @cached_property
     def _index(self) -> dict[str, dict[str, Any]]:
         """Manifest entries by their path inside the version."""
-        return {str(f["path"]): f for f in self.manifest.get("files") or [] if "path" in f}
+        return {
+            str(f["path"]): f
+            for f in self.manifest.get("files") or []
+            if "path" in f
+        }
 
     def __getitem__(self, key: str) -> Path:
-        """Return the file at `key`, a path inside the version such as `"ckpt/best.pt"`.
+        """Return the file at `key`, a path inside the version.
 
         Raises:
             KeyError: If the version does not list that file; the message names
@@ -138,13 +151,19 @@ class Artifact:
             some = ", ".join(listed[:5]) + (
                 f" and {len(listed) - 5} more" if len(listed) > 5 else ""
             )
-            raise KeyError(f"{self.ref} has no file {key!r}; it lists {some or 'no files'}")
+            raise KeyError(
+                f"{self.ref} has no file {key!r}; it lists "
+                f"{some or 'no files'}"
+            )
 
         return self.files / key
 
     def __contains__(self, key: object) -> bool:
         """True if the version lists the file `key`."""
-        return isinstance(key, str) and key.replace("\\", "/").strip("/") in self._index
+        return (
+            isinstance(key, str)
+            and key.replace("\\", "/").strip("/") in self._index
+        )
 
     def __iter__(self) -> Iterator[str]:
         """Iterate over the paths of the version's files, in manifest order."""
@@ -170,11 +189,16 @@ class Artifact:
             the reference needs and this machine does not set; empty when
             everything matches.
         """
-        stored = "" if self.in_project else self.manifest.get("reference") or ""
+        stored = (
+            "" if self.in_project else self.manifest.get("reference") or ""
+        )
         unset = _UNSET_RE.search(os.path.expandvars(stored))
 
         if unset:
-            return [f"{unset.group(1)} is not set: the files are under ${{{unset.group(1)}}}"]
+            return [
+                f"{unset.group(1)} is not set: the files are under "
+                f"${{{unset.group(1)}}}"
+            ]
 
         problems = []
         root = self.files
@@ -196,11 +220,12 @@ def split_ref(ref: str) -> tuple[str | None, str, str]:
     """Split an artifact reference into project, name and version.
 
     Args:
-        ref: Such as `"model"`, `"model:v3"` or `"datasets/fineweb-edu:latest"`.
+        ref: Such as `"model"`, `"model:v3"` or
+            `"datasets/fineweb-edu:latest"`.
 
     Returns:
-        `(project, name, version)`; `project` is None when `ref` names none, and
-        `version` is `""` when `ref` gives none.
+        `(project, name, version)`; `project` is None when `ref` names none,
+        and `version` is `""` when `ref` gives none.
     """
     path, _, version = ref.partition(":")
     project, _, name = path.strip("/").rpartition("/")
@@ -208,14 +233,18 @@ def split_ref(ref: str) -> tuple[str | None, str, str]:
 
 
 def _created_by() -> dict[str, str | None]:
-    """Return who and what is creating a version: user, host and command line."""
+    """Return who and what creates a version: user, host, command line."""
 
     try:
         user: str | None = getpass.getuser()
     except Exception:  # no user name in the environment, as in some containers
         user = None
 
-    return {"user": user, "host": socket.gethostname(), "command": shlex.join(sys.argv)}
+    return {
+        "user": user,
+        "host": socket.gethostname(),
+        "command": shlex.join(sys.argv),
+    }
 
 
 def _expand(path: str) -> Path:
@@ -224,7 +253,7 @@ def _expand(path: str) -> Path:
 
 
 def _portable(path: Path) -> str:
-    """Return `path` as `${NUBOARD_DATA_DIR}/...` when it is inside that folder, else as is."""
+    """Return `path` as `${NUBOARD_DATA_DIR}/...` when inside it."""
     data = os.environ.get(DATA_ENV)
 
     if data:
@@ -239,7 +268,7 @@ def _portable(path: Path) -> str:
 
 
 def _inside(path: Path, base: Path) -> str | None:
-    """Return `path` relative to `base` with `/` separators, or None if it is outside."""
+    """Return `path` relative to `base` with `/`, or None if outside."""
 
     try:
         rel = path.relative_to(base)
@@ -276,23 +305,31 @@ def find_artifact_projects(root: Path, max_depth: int = 8) -> list[Path]:
         for e in subdirs:
             if e.name == "artifacts":
                 found.append(Path(d))
-            elif depth < max_depth and not e.name.startswith(".") and e.name != "runs":
+            elif (
+                depth < max_depth
+                and not e.name.startswith(".")
+                and e.name != "runs"
+            ):
                 todo.append((Path(e.path), depth + 1))
 
     return sorted(found)
 
 
 def _versions(adir: Path) -> list[int]:
-    """Return the version numbers present in an artifact folder, in ascending order."""
+    """Return the version numbers in an artifact folder, ascending."""
 
     if not adir.is_dir():
         return []
 
-    return sorted(int(m.group(1)) for e in os.listdir(adir) if (m := _VERSION_RE.match(e)))
+    return sorted(
+        int(m.group(1))
+        for e in os.listdir(adir)
+        if (m := _VERSION_RE.match(e))
+    )
 
 
 def version_folders(project_dir: Path) -> list[tuple[str, int, Path, bool]]:
-    """Return `(name, version, folder, unlinked)` of every artifact version of a project.
+    """Return `(name, version, folder, unlinked)` of a project's versions.
 
     Only folders are listed; no manifest is read.
     """
@@ -302,15 +339,25 @@ def version_folders(project_dir: Path) -> list[tuple[str, int, Path, bool]]:
 
     for base, unlinked in ((art, False), (art / UNLINKED, True)):
         try:
-            names = [e for e in os.scandir(base) if e.is_dir() and not e.name.startswith(".")]
+            names = [
+                e
+                for e in os.scandir(base)
+                if e.is_dir() and not e.name.startswith(".")
+            ]
         except OSError:
             continue
 
         for n in names:
             try:
                 for v in os.scandir(n.path):
-                    if v.is_dir() and v.name[:1] == "v" and v.name[1:].isdigit():
-                        out.append((n.name, int(v.name[1:]), Path(v.path), unlinked))
+                    if (
+                        v.is_dir()
+                        and v.name[:1] == "v"
+                        and v.name[1:].isdigit()
+                    ):
+                        out.append(
+                            (n.name, int(v.name[1:]), Path(v.path), unlinked)
+                        )
             except OSError:
                 continue
 
@@ -328,12 +375,14 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-_VERSION_FILE_RE = re.compile(r"(^|/)artifacts/(\.unlinked/)?[^/]+/v\d+/manifest\.json$")
-"""A version's manifest, by its path: a source listing one would swallow other versions."""
+_VERSION_FILE_RE = re.compile(
+    r"(^|/)artifacts/(\.unlinked/)?[^/]+/v\d+/manifest\.json$"
+)
+"""A version's manifest, by path: a source listing it would swallow."""
 
 
 STALE_STAGING = 6 * 3600
-"""Seconds without a change after which a staging folder is taken as abandoned."""
+"""Seconds without a change before a staging folder is abandoned."""
 
 
 def remove_stale_staging(
@@ -342,11 +391,11 @@ def remove_stale_staging(
     """Delete the abandoned `.staging-*` folders of one artifact.
 
     A staging folder is left behind when the process making a version is killed
-    mid-copy. One is abandoned when nothing in it changed for `max_age` seconds,
-    so a copy still in progress, which keeps writing, is never touched. Changes
-    are told by `st_ctime` as well as `st_mtime`: a copy keeps its source's
-    modification times, so a copy of old files that just finished would
-    otherwise look abandoned.
+    mid-copy. One is abandoned when nothing in it changed for `max_age`
+    seconds, so a copy still in progress, which keeps writing, is never
+    touched. Changes are told by `st_ctime` as well as `st_mtime`: a copy keeps
+    its source's modification times, so a copy of old files that just finished
+    would otherwise look abandoned.
 
     Args:
         adir: The artifact's folder, `<project>/artifacts/<name>/`.
@@ -362,13 +411,16 @@ def remove_stale_staging(
 
     try:
         stagings = [
-            Path(e.path) for e in os.scandir(adir) if e.name.startswith(prefix) and e.is_dir()
+            Path(e.path)
+            for e in os.scandir(adir)
+            if e.name.startswith(prefix) and e.is_dir()
         ]
     except OSError:
         return removed
 
     def changed(p: Path) -> float:
-        # a copy inherits its source's mtimes (copy2, copystat), never its ctime
+        # a copy inherits its source's mtimes (copy2, copystat), never its
+        # ctime
         st = p.stat()
         return max(st.st_mtime, st.st_ctime)
 
@@ -386,22 +438,24 @@ def remove_stale_staging(
 
 
 def _refuse_artifact_folders(src: Path, project_dir: Path) -> None:
-    """Raise ValueError if `src` is inside the project's `artifacts/` folder or contains it.
+    """Raise ValueError if `src` is in or contains `artifacts/`.
 
-    A version made from such a path would list (or, for a copy, copy into itself)
-    the project's own versions.
+    A version made from such a path would list (or, for a copy, copy into
+    itself) the project's own versions.
     """
     src = src.resolve()
     art = (project_dir / "artifacts").resolve()
 
     if src == art or _inside(src, art) is not None:
         raise ValueError(
-            f"{src} is inside {art}: an artifact cannot be made from artifact versions"
+            f"{src} is inside {art}: an artifact cannot be made from "
+            "artifact versions"
         )
 
     if src.is_dir() and _inside(art, src) is not None:
         raise ValueError(
-            f"{src} contains the project's artifacts/ folder: pick a folder inside it instead"
+            f"{src} contains the project's artifacts/ folder: pick a folder "
+            "inside it instead"
         )
 
 
@@ -419,30 +473,33 @@ def add_artifact(
     source: dict[str, Any] | None = None,
     step: int | None = None,
 ) -> Artifact:
-    """Copy a file or folder into a new version of an artifact, or reference it.
+    """Copy a file or folder into a new artifact version, or reference it.
 
-    The files are copied into a staging folder, listed in `manifest.json` with their
-    size and SHA-256, and the folder is then renamed to `v<N>`. The rename is atomic,
-    so concurrent writers each get their own version number. With `reference`, the
-    staging folder holds only the manifest, which records where the files are.
+    The files are copied into a staging folder, listed in `manifest.json` with
+    their size and SHA-256, and the folder is then renamed to `v<N>`. The
+    rename is atomic, so concurrent writers each get their own version number.
+    With `reference`, the staging folder holds only the manifest, which records
+    where the files are.
 
     Args:
         project_dir: The project's folder.
         name: Artifact name; it is sanitized to be safe as a folder name.
-        src: File or folder to copy. A folder's contents are copied recursively; a
-            single file keeps its name.
+        src: File or folder to copy. A folder's contents are copied
+            recursively; a single file keeps its name.
         type: Optional free-form type, such as `"model"` or `"dataset"`.
         metadata: Optional extra data stored in the manifest.
         run_id: Id of the run that produced the artifact, if any.
-        step: The training step the version was made at, such as a checkpoint's, if any.
-        reference: Record where `src` is instead of copying it. Each file's size and
-            modification time are recorded, which is quick even for large datasets.
-            Environment variables in `src`, such as `"${DATA}/fineweb"`, are kept
-            in the stored path and expanded where the artifact is used; a path
-            inside `$NUBOARD_DATA_DIR` is stored relative to it, and a path
-            inside `project_dir` relative to the project.
-        checksum: With `reference`, also hash each file (SHA-256), which reads all
-            of the data. Copies are always hashed.
+        step: The training step the version was made at, such as a
+            checkpoint's, if any.
+        reference: Record where `src` is instead of copying it. Each file's
+            size and modification time are recorded, which is quick even for
+            large datasets. Environment variables in `src`, such as
+            `"${DATA}/fineweb"`, are kept in the stored path and expanded where
+            the artifact is used; a path inside `$NUBOARD_DATA_DIR` is stored
+            relative to it, and a path inside `project_dir` relative to the
+            project.
+        checksum: With `reference`, also hash each file (SHA-256), which reads
+            all of the data. Copies are always hashed.
         description: Optional free text saying what this version is.
         source: Where the files came from, such as `{"run": <id>, "path": ...}`
             for a version made from a run's files; stored as `source`.
@@ -455,10 +512,10 @@ def add_artifact(
 
     Raises:
         FileNotFoundError: If `src` does not exist.
-        ValueError: If `src` is inside an `artifacts/` folder or contains one, so
-            the version would list other versions' files.
-        OSError: If the staging folder cannot be renamed for a reason other than
-            another writer claiming the same version.
+        ValueError: If `src` is inside an `artifacts/` folder or contains one,
+            so the version would list other versions' files.
+        OSError: If the staging folder cannot be renamed for a reason other
+            than another writer claiming the same version.
     """
     name = _fs.sanitize(name, "artifact")
     raw = os.fspath(src)
@@ -486,7 +543,11 @@ def add_artifact(
         if inside is not None:  # relative to the project, so it moves with it
             stored = inside
             root = stored if src.is_dir() else (Path(stored).parent.as_posix())
-            extra = {"reference": stored, "root": root, "reference_base": "project"}
+            extra = {
+                "reference": stored,
+                "root": root,
+                "reference_base": "project",
+            }
         else:
             stored = raw.rstrip("/\\") if "$" in raw else _portable(src)
             root = stored if src.is_dir() else str(Path(stored).parent)
@@ -500,18 +561,25 @@ def add_artifact(
                 files_dir.mkdir(parents=True)
                 shutil.copy2(src, files_dir / src.name)
                 listed = [files_dir / src.name]
-        except BaseException:  # a full disk or Ctrl+C: leave no half-copied version behind
+        # a full disk or Ctrl+C: leave no half-copied version behind
+        except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
 
     nested = next(
-        (p for p in listed if _VERSION_FILE_RE.search(p.relative_to(files_dir).as_posix())), None
+        (
+            p
+            for p in listed
+            if _VERSION_FILE_RE.search(p.relative_to(files_dir).as_posix())
+        ),
+        None,
     )
 
     if nested is not None:
         shutil.rmtree(staging, ignore_errors=True)
         raise ValueError(
-            f"{src} contains artifact versions ({nested.parent}): pick a folder without one"
+            f"{src} contains artifact versions ({nested.parent}): pick a "
+            "folder without one"
         )
 
     entries = []
@@ -531,8 +599,18 @@ def add_artifact(
             entries.append(entry)
 
     while True:  # claim the next version number; rename is atomic
-        # unlinked versions keep their numbers, so a number never points at other data
-        version = max([0, *_versions(adir), *_versions(adir.parent / UNLINKED / name)]) + 1
+        # unlinked versions keep their numbers, so a number never points at
+        # other data
+        version = (
+            max(
+                [
+                    0,
+                    *_versions(adir),
+                    *_versions(adir.parent / UNLINKED / name),
+                ]
+            )
+            + 1
+        )
         manifest = {
             "name": name,
             "version": version,
@@ -559,12 +637,15 @@ def add_artifact(
     return Artifact(name, version, adir / f"v{version}", manifest)
 
 
-def same_as_latest(project_dir: Path, name: str, src: str | os.PathLike[str]) -> int | None:
-    """Return the latest version of an artifact if `src` holds the same files, else None.
+def same_as_latest(
+    project_dir: Path, name: str, src: str | os.PathLike[str]
+) -> int | None:
+    """Return the latest version if `src` holds the same files, else None.
 
     The files must have the same paths and sizes, and the same SHA-256 when the
-    version recorded one (copies always do, which reads `src`), or else the same
-    modification time (references). A version that recorded neither never matches.
+    version recorded one (copies always do, which reads `src`), or else the
+    same modification time (references). A version that recorded neither never
+    matches.
 
     Args:
         project_dir: The project's folder.
@@ -588,11 +669,17 @@ def same_as_latest(project_dir: Path, name: str, src: str | os.PathLike[str]) ->
         return None
 
     if src.is_dir():
-        new = {p.relative_to(src).as_posix(): p for p in src.rglob("*") if p.is_file()}
+        new = {
+            p.relative_to(src).as_posix(): p
+            for p in src.rglob("*")
+            if p.is_file()
+        }
     else:
         new = {src.name: src}
 
-    if len(new) != len(old) or any(new.get(str(f.get("path"))) is None for f in old):
+    if len(new) != len(old) or any(
+        new.get(str(f.get("path"))) is None for f in old
+    ):
         return None
 
     try:
@@ -607,7 +694,10 @@ def same_as_latest(project_dir: Path, name: str, src: str | os.PathLike[str]) ->
             if "sha256" in f:
                 if _sha256(p) != f["sha256"]:
                     return None
-            elif "mtime_ns" not in f or stats[str(f["path"])].st_mtime_ns != f["mtime_ns"]:
+            elif (
+                "mtime_ns" not in f
+                or stats[str(f["path"])].st_mtime_ns != f["mtime_ns"]
+            ):
                 return None
     except OSError:
         return None
@@ -626,21 +716,21 @@ def promote_run_path(
     checksum: bool = False,
     description: str | None = None,
 ) -> Artifact:
-    """Make an artifact version from a file or folder of a run, in the run's project.
+    """Make an artifact version from a run's file or folder.
 
-    With `copy`, the files are copied into the version as by `add_artifact`, so the
-    version stays the same whatever happens to the run. Without it, the version
-    references the files where they are, by a path relative to the project
-    (`runs/<run>/<path>`); the run must have finished, and `NAME rm` then refuses
-    to delete it while the version is linked.
+    With `copy`, the files are copied into the version as by `add_artifact`, so
+    the version stays the same whatever happens to the run. Without it, the
+    version references the files where they are, by a path relative to the
+    project (`runs/<run>/<path>`); the run must have finished, and `NAME rm`
+    then refuses to delete it while the version is linked.
 
     The run's folder is never changed: the run is recorded as the version's
     `producer_run`, and `source` holds the run id and the path.
 
     Args:
         run_dir: The run's folder, `<project>/runs/<run>/`.
-        path: File or folder inside the run folder, with `/` separators, such as
-            `"files/checkpoints/best.pt"`.
+        path: File or folder inside the run folder, with `/` separators, such
+            as `"files/checkpoints/best.pt"`.
         name: Artifact name; a new version is added if it exists.
         copy: Copy the files (the default) rather than reference them.
         type: Optional free-form type, such as `"checkpoint"`.
@@ -652,9 +742,9 @@ def promote_run_path(
         The new version.
 
     Raises:
-        ValueError: If `path` leaves the run folder, names a file NuBoard writes
-            itself (`run.json`, the event logs, ...), or asks for a reference
-            to a run that is still running.
+        ValueError: If `path` leaves the run folder, names a file NuBoard
+            writes itself (`run.json`, the event logs, ...), or asks for a
+            reference to a run that is still running.
         FileNotFoundError: If the run or `path` does not exist.
     """
     run_dir = Path(run_dir).resolve()
@@ -672,13 +762,18 @@ def promote_run_path(
     rel = _inside(target, run_dir) or rel
 
     if _fs.RUN_INTERNAL.match(rel):
-        raise ValueError(f"{rel} is written by {NAME} itself and cannot be an artifact")
+        raise ValueError(
+            f"{rel} is written by {NAME} itself and cannot be an artifact"
+        )
 
     if not target.exists():
         raise FileNotFoundError(f"{rel} does not exist in the run")
 
     if not copy and meta.get("status") == "running":
-        raise ValueError("the run is still running, so its files may change: copy them instead")
+        raise ValueError(
+            "the run is still running, so its files may change: copy them "
+            "instead"
+        )
 
     run_id = str(meta.get("run_id") or run_dir.name)
     return add_artifact(
@@ -696,20 +791,24 @@ def promote_run_path(
 
 
 def versions_needing(run_dir: Path) -> list[Artifact]:
-    """Return the linked versions of the run's project that reference files in the run.
+    """Return the project's linked versions that reference the run's files.
 
     Args:
         run_dir: The run's folder, `<project>/runs/<run>/`.
 
     Returns:
-        The versions whose project-relative reference lies inside the run folder.
+        The versions whose project-relative reference lies inside the run
+        folder.
     """
     prefix = f"runs/{run_dir.name}"
     return [
         a
         for a in list_artifacts(run_dir.parent.parent)
         if a.in_project
-        and (a.manifest["reference"] == prefix or a.manifest["reference"].startswith(prefix + "/"))
+        and (
+            a.manifest["reference"] == prefix
+            or a.manifest["reference"].startswith(prefix + "/")
+        )
     ]
 
 
@@ -718,16 +817,16 @@ def resolve_artifact(project_dir: Path, ref: str) -> Artifact:
 
     Args:
         project_dir: The project's folder.
-        ref: `"name"` or `"name:latest"` for the newest version, or `"name:v<N>"`
-            for a specific one. A project in `ref` is ignored here; callers pick
-            `project_dir` from it.
+        ref: `"name"` or `"name:latest"` for the newest version, or
+            `"name:v<N>"` for a specific one. A project in `ref` is ignored
+            here; callers pick `project_dir` from it.
 
     Returns:
         The matching version.
 
     Raises:
-        FileNotFoundError: If the artifact has no versions or the requested version
-            does not exist.
+        FileNotFoundError: If the artifact has no versions or the requested
+            version does not exist.
     """
     _, name, version = split_ref(ref)
     adir = project_dir / "artifacts" / name
@@ -742,7 +841,9 @@ def resolve_artifact(project_dir: Path, ref: str) -> Artifact:
         m = _VERSION_RE.match(version)
 
         if not m or int(m.group(1)) not in versions:
-            raise FileNotFoundError(f"no version {version!r} of artifact {name!r}")
+            raise FileNotFoundError(
+                f"no version {version!r} of artifact {name!r}"
+            )
 
         v = int(m.group(1))
 
@@ -769,7 +870,14 @@ def list_artifacts(project_dir: Path) -> list[Artifact]:
 
             for v in _versions(root / name):
                 path = root / name / f"v{v}"
-                out.append(Artifact(name, v, path, _fs.read_json(path / "manifest.json", {})))
+                out.append(
+                    Artifact(
+                        name,
+                        v,
+                        path,
+                        _fs.read_json(path / "manifest.json", {}),
+                    )
+                )
 
     return out
 
@@ -790,17 +898,27 @@ def list_unlinked(project_dir: Path) -> list[Artifact]:
         for name in sorted(os.listdir(root)):
             for v in _versions(root / name):
                 path = root / name / f"v{v}"
-                out.append(Artifact(name, v, path, _fs.read_json(path / "manifest.json", {})))
+                out.append(
+                    Artifact(
+                        name,
+                        v,
+                        path,
+                        _fs.read_json(path / "manifest.json", {}),
+                    )
+                )
 
     return out
 
 
-def unlink_artifact(project_dir: Path, name: str, version: int | None = None) -> list[int]:
-    """Hide one version, or every version, of an artifact without deleting anything.
+def unlink_artifact(
+    project_dir: Path, name: str, version: int | None = None
+) -> list[int]:
+    """Hide one version, or all versions, of an artifact; delete nothing.
 
-    Each version folder moves to `<project>/artifacts/.unlinked/<name>/`, files and
-    manifest included; referenced data is never touched. `restore_artifact` moves it
-    back. Version numbers stay taken, so a later version never reuses one.
+    Each version folder moves to `<project>/artifacts/.unlinked/<name>/`, files
+    and manifest included; referenced data is never touched. `restore_artifact`
+    moves it back. Version numbers stay taken, so a later version never reuses
+    one.
 
     Args:
         project_dir: The project's folder.

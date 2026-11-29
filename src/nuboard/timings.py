@@ -24,9 +24,12 @@ from .series import bucket_envelope
 from .timing import COUNT
 
 DEFAULT_PREFIX = "timing"
-_INSIDE = 0.9  # share of a timer's spans that must fall inside another's to nest under it
-_SPIKE = 3.0  # a step this many times its timer's median (and 0.5 s above it) is a finding
-_SLOW_SHARE = 0.5  # a rank slowest in more than this share of steps is a finding
+# share of a timer's spans that must fall inside another's to nest under it
+_INSIDE = 0.9
+# a step this many times its timer's median (and 0.5 s above it) is a finding
+_SPIKE = 3.0
+# a rank slowest in more than this share of steps is a finding
+_SLOW_SHARE = 0.5
 
 
 def timing_prefix(meta: Mapping[str, Any]) -> str:
@@ -47,7 +50,7 @@ def timer_keys(reader: RunReader, prefix: str) -> list[str]:
 
 
 def wall_time(meta: Mapping[str, Any], now: float | None = None) -> float:
-    """Return the run's wall time in seconds: the sum of its sessions' lengths."""
+    """Return the run's wall time: the sum of its sessions' lengths."""
     now = time.time() if now is None else now
     total = 0.0
 
@@ -55,11 +58,18 @@ def wall_time(meta: Mapping[str, Any], now: float | None = None) -> float:
         start = s.get("started")
         end = s.get("ended") or meta.get("heartbeat") or now
 
-        if isinstance(start, (int, float)) and isinstance(end, (int, float)) and end > start:
+        if (
+            isinstance(start, (int, float))
+            and isinstance(end, (int, float))
+            and end > start
+        ):
             total += end - start
 
     if not total:
-        start, end = meta.get("started"), meta.get("ended") or meta.get("heartbeat") or now
+        start, end = (
+            meta.get("started"),
+            meta.get("ended") or meta.get("heartbeat") or now,
+        )
 
         if isinstance(start, (int, float)) and isinstance(end, (int, float)):
             total = max(end - start, 0.0)
@@ -70,7 +80,9 @@ def wall_time(meta: Mapping[str, Any], now: float | None = None) -> float:
 class _Timer:
     """One timer's points on every rank that logged it."""
 
-    def __init__(self, reader: RunReader, key: str, name: str, ranks: list[int]) -> None:
+    def __init__(
+        self, reader: RunReader, key: str, name: str, ranks: list[int]
+    ) -> None:
         self.key = key
         self.name = name
         self.points: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
@@ -97,22 +109,27 @@ class _Timer:
         return steps, np.add.reduceat(v, first) if len(v) else v
 
     def calls(self, rank: int) -> int:
-        """Return how many spans the rank timed (summed spans count one each)."""
+        """Return how many spans the rank timed (sums count one each)."""
         c = self.counts.get(rank)
-        return int(np.nansum(c)) if c is not None else len(self.points[rank][0])
+        return (
+            int(np.nansum(c)) if c is not None else len(self.points[rank][0])
+        )
 
     def intervals(self, rank: int) -> tuple[np.ndarray, np.ndarray]:
-        """Return the rank's spans as sorted `(starts, ends)`; summed spans have no extent."""
+        """Return the rank's spans as sorted `(starts, ends)`."""
         _, t, v = self.points[rank]
         ends = t if self.accumulated else t + v
         order = np.argsort(t, kind="stable")
         return t[order], ends[order]
 
 
-def _matrix(timer: _Timer, ranks: list[int]) -> tuple[np.ndarray, np.ndarray, list[int]]:
-    """Return the steps, a `(rank, step)` matrix of durations and the rank of each row.
+def _matrix(
+    timer: _Timer, ranks: list[int]
+) -> tuple[np.ndarray, np.ndarray, list[int]]:
+    """Return steps, a `(rank, step)` matrix of durations, row ranks.
 
-    The steps are the union of every rank's; a rank without a step has NaN there.
+    The steps are the union of every rank's; a rank without a step has NaN
+    there.
     """
     per = {r: timer.per_step(r) for r in ranks if r in timer.points}
 
@@ -129,9 +146,13 @@ def _matrix(timer: _Timer, ranks: list[int]) -> tuple[np.ndarray, np.ndarray, li
 
 
 def _inside_share(child: _Timer, parent: _Timer, rank: int) -> float:
-    """Return the share of the child's spans that lie inside one of the parent's spans."""
+    """Return the share of a child's spans inside the parent's spans."""
 
-    if rank not in child.points or rank not in parent.points or parent.accumulated:
+    if (
+        rank not in child.points
+        or rank not in parent.points
+        or parent.accumulated
+    ):
         return 0.0
 
     ps, pe = parent.intervals(rank)
@@ -148,10 +169,11 @@ def _inside_share(child: _Timer, parent: _Timer, rank: int) -> float:
 
 
 def _nest(timers: list[_Timer], rank: int) -> list[_Timer]:
-    """Set each timer's parent and depth, and return them parents first (tree order)."""
+    """Set each timer's parent and depth; return them in tree order."""
     by_key = {t.key: t for t in timers}
     mean_len = {
-        t.key: float(np.mean(t.points[rank][2])) if rank in t.points else 0.0 for t in timers
+        t.key: float(np.mean(t.points[rank][2])) if rank in t.points else 0.0
+        for t in timers
     }
 
     for child in timers:
@@ -164,7 +186,8 @@ def _nest(timers: list[_Timer], rank: int) -> list[_Timer]:
             share = _inside_share(child, parent, rank)
 
             if share >= _INSIDE:
-                cand = (-share, mean_len[parent.key], parent.key)  # most inside, then tightest
+                # most inside, then tightest
+                cand = (-share, mean_len[parent.key], parent.key)
 
                 if best is None or cand < best:
                     best = cand
@@ -176,7 +199,9 @@ def _nest(timers: list[_Timer], rank: int) -> list[_Timer]:
 
     for t in timers:
         if rank in t.points:
-            for step, start in zip(*(a.tolist() for a in t.points[rank][:2]), strict=True):
+            for step, start in zip(
+                *(a.tolist() for a in t.points[rank][:2]), strict=True
+            ):
                 first[step] = min(first.get(step, start), start)
 
     def offset(t: _Timer) -> tuple[float, str]:
@@ -184,7 +209,10 @@ def _nest(timers: list[_Timer], rank: int) -> list[_Timer]:
             return (np.inf, t.key)
 
         s, st, _ = t.points[rank]
-        return (float(np.median(st - np.array([first[x] for x in s.tolist()]))), t.key)
+        return (
+            float(np.median(st - np.array([first[x] for x in s.tolist()]))),
+            t.key,
+        )
 
     order = sorted(timers, key=offset)
     ordered: list[_Timer] = []
@@ -217,15 +245,29 @@ def _union(starts: np.ndarray, ends: np.ndarray) -> float:
     return float(np.sum(np.maximum(e, prev) - np.maximum(s, prev)).clip(min=0))
 
 
-def _series(steps: np.ndarray, y: np.ndarray, lo: np.ndarray, hi: np.ndarray, points: int):
-    """Downsample a per-step series to about `points` points, keeping its min/max envelope."""
+def _series(
+    steps: np.ndarray,
+    y: np.ndarray,
+    lo: np.ndarray,
+    hi: np.ndarray,
+    points: int,
+):
+    """Downsample a per-step series to about `points`, keeping min/max."""
     x, ym, lom, him = bucket_envelope(steps.astype("f8"), y, lo, hi, points)
-    clean = lambda a: [None if not np.isfinite(v) else round(float(v), 6) for v in a]  # noqa: E731
-    return {"x": [float(v) for v in x], "y": clean(ym), "lo": clean(lom), "hi": clean(him)}
+
+    def clean(a: np.ndarray) -> list[float | None]:
+        return [None if not np.isfinite(v) else round(float(v), 6) for v in a]
+
+    return {
+        "x": [float(v) for v in x],
+        "y": clean(ym),
+        "lo": clean(lom),
+        "hi": clean(him),
+    }
 
 
 def _stats(values: np.ndarray, calls: float, wall: float) -> dict[str, Any]:
-    """Return mean, p95 and total of per-step durations, with the share of the wall time."""
+    """Return mean, p95 and total of step durations, and wall share."""
     v = values[np.isfinite(values)]
     total = float(v.sum()) if len(v) else 0.0
     return {
@@ -319,9 +361,17 @@ def summarize(
     covered = []
 
     for r in use:
-        spans = [t.intervals(r) for t in top if r in t.points and not t.accumulated]
-        summed = sum(float(np.sum(t.points[r][2])) for t in top if r in t.points and t.accumulated)
-        starts = np.concatenate([s for s, _ in spans]) if spans else np.empty(0)
+        spans = [
+            t.intervals(r) for t in top if r in t.points and not t.accumulated
+        ]
+        summed = sum(
+            float(np.sum(t.points[r][2]))
+            for t in top
+            if r in t.points and t.accumulated
+        )
+        starts = (
+            np.concatenate([s for s, _ in spans]) if spans else np.empty(0)
+        )
         ends = np.concatenate([e for _, e in spans]) if spans else np.empty(0)
         covered.append(_union(starts, ends) + summed)
 
@@ -342,9 +392,13 @@ def summarize(
 
 
 def _waiting(
-    top: list[_Timer], ranks: list[int], use: list[int], wall: float, points: int
+    top: list[_Timer],
+    ranks: list[int],
+    use: list[int],
+    wall: float,
+    points: int,
 ) -> dict[str, Any] | None:
-    """Per step, the time each rank had no top-level timer running while another rank had."""
+    """Per step, the time a rank was idle while another was timed."""
     per_step: dict[int, dict[int, tuple[list[float], list[float]]]] = {}
 
     for t in top:
@@ -352,7 +406,9 @@ def _waiting(
             continue
 
         for r, (s, st, v) in t.points.items():
-            for step, a, d in zip(s.tolist(), st.tolist(), v.tolist(), strict=True):
+            for step, a, d in zip(
+                s.tolist(), st.tolist(), v.tolist(), strict=True
+            ):
                 spans = per_step.setdefault(step, {}).setdefault(r, ([], []))
                 spans[0].append(a)
                 spans[1].append(a + d)
@@ -365,16 +421,24 @@ def _waiting(
 
     for j, step in enumerate(steps.tolist()):
         by_rank = per_step[step]
-        every = [x for r in ranks for x in zip(*by_rank.get(r, ([], [])), strict=True)]
+        every = [
+            x
+            for r in ranks
+            for x in zip(*by_rank.get(r, ([], [])), strict=True)
+        ]
 
         if not every:
             continue
 
-        union = _union(np.array([a for a, _ in every]), np.array([b for _, b in every]))
+        union = _union(
+            np.array([a for a, _ in every]), np.array([b for _, b in every])
+        )
 
         for i, r in enumerate(use):
             mine = by_rank.get(r, ([], []))
-            m[i, j] = max(union - _union(np.array(mine[0]), np.array(mine[1])), 0.0)
+            m[i, j] = max(
+                union - _union(np.array(mine[0]), np.array(mine[1])), 0.0
+            )
 
     with np.errstate(all="ignore"):
         y = np.nanmean(m, axis=0)
@@ -383,8 +447,10 @@ def _waiting(
     return {**_stats(y, 0, wall), "series": _series(steps, y, lo, hi, points)}
 
 
-def _session_steps(meta: Mapping[str, Any], timers: list[_Timer], rank: int) -> list[dict]:
-    """Return, for each resumed session, the first timed step at or after its start."""
+def _session_steps(
+    meta: Mapping[str, Any], timers: list[_Timer], rank: int
+) -> list[dict]:
+    """Return the first timed step of each resumed session."""
     sessions = (meta.get("sessions") or [])[1:]
 
     if not sessions:
@@ -411,7 +477,11 @@ def _session_steps(meta: Mapping[str, Any], timers: list[_Timer], rank: int) -> 
 
         if i < len(t):
             out.append(
-                {"session": sess.get("session"), "step": int(s[i]), "host": sess.get("host")}
+                {
+                    "session": sess.get("session"),
+                    "step": int(s[i]),
+                    "host": sess.get("host"),
+                }
             )
 
     return out
@@ -423,7 +493,7 @@ def _findings(
     ranks: list[int],
     prefix: str,
 ) -> list[dict[str, Any]]:
-    """Return the notable things: a step far above its timer's median, a rank usually slowest."""
+    """Return notable things: outlier steps, a usually slowest rank."""
     out: list[dict[str, Any]] = []
     spikes = []
 
@@ -475,7 +545,14 @@ def _findings(
             total = float(np.nansum(full))
 
             if counts[i] / full.shape[1] > _SLOW_SHARE and excess > 0.01:
-                cand = (total, rows[i], int(counts[i]), full.shape[1], excess, t.name)
+                cand = (
+                    total,
+                    rows[i],
+                    int(counts[i]),
+                    full.shape[1],
+                    excess,
+                    t.name,
+                )
 
                 if best is None or cand > best:
                     best = cand
@@ -487,14 +564,17 @@ def _findings(
                     "kind": "slow_rank",
                     "rank": rank,
                     "timer": name,
-                    "message": f"rank {rank} slowest in {n:,} of {of:,} steps (+{excess:.1%})",
+                    "message": f"rank {rank} slowest in {n:,} of {of:,} "
+                    f"steps (+{excess:.1%})",
                 }
             )
 
     return out
 
 
-def spans(reader: RunReader, meta: Mapping[str, Any], step: int | None) -> dict[str, Any]:
+def spans(
+    reader: RunReader, meta: Mapping[str, Any], step: int | None
+) -> dict[str, Any]:
     """Return the spans of one step on every rank, for the timeline.
 
     Args:
@@ -512,17 +592,26 @@ def spans(reader: RunReader, meta: Mapping[str, Any], step: int | None) -> dict[
     prefix = timing_prefix(meta)
     all_ranks = reader.ranks() or [0]
     timers = [
-        _Timer(reader, k, k[len(prefix) + 1 :], all_ranks) for k in timer_keys(reader, prefix)
+        _Timer(reader, k, k[len(prefix) + 1 :], all_ranks)
+        for k in timer_keys(reader, prefix)
     ]
     timers = [t for t in timers if t.points]
-    out: dict[str, Any] = {"step": None, "prev": None, "next": None, "start": None, "ranks": []}
+    out: dict[str, Any] = {
+        "step": None,
+        "prev": None,
+        "next": None,
+        "start": None,
+        "ranks": [],
+    }
 
     if not timers:
         return out
 
     ranks = sorted({r for t in timers for r in t.points})
     timers = _nest(timers, ranks[0])
-    steps = np.unique(np.concatenate([p[0] for t in timers for p in t.points.values()]))
+    steps = np.unique(
+        np.concatenate([p[0] for t in timers for p in t.points.values()])
+    )
 
     if step is None:
         i = len(steps) - 1
@@ -567,6 +656,8 @@ def spans(reader: RunReader, meta: Mapping[str, Any], step: int | None) -> dict[
             span["start"] -= t0
             span["end"] -= t0
 
-        out["ranks"].append({"rank": r, "spans": sorted(lanes[r], key=lambda x: x["start"])})
+        out["ranks"].append(
+            {"rank": r, "spans": sorted(lanes[r], key=lambda x: x["start"])}
+        )
 
     return out

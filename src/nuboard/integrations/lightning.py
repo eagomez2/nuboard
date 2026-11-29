@@ -68,7 +68,8 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
         project: Project name, as for `nb.init`.
         run_name: Display name of the run.
         config: Settings to record, merged with the hyperparameters.
-        dir: Root folder of the projects (default `$NUBOARD_DIR` or `./experiments`).
+        dir: Root folder of the projects (default `$NUBOARD_DIR` or
+            `./experiments`).
         log_model: True records the best checkpoint (or the last, without a
             monitored metric) as a `"checkpoint"` artifact when the run ends.
         model_name: Artifact name for `log_model`.
@@ -90,9 +91,16 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
         **init_kwargs: Any,
     ) -> None:
         super().__init__()
-        kwargs = {"project": project, "run_name": run_name, "dir": dir, **init_kwargs}
+        kwargs = {
+            "project": project,
+            "run_name": run_name,
+            "dir": dir,
+            **init_kwargs,
+        }
         self._slot = RunSlot(run, {**kwargs, "config": config})
-        self._project = run.project if run is not None else str(project or "default")
+        self._project = (
+            run.project if run is not None else str(project or "default")
+        )
         self._log_model = log_model
         self._model_name = model_name
         self._checkpoint: Any = None
@@ -115,7 +123,7 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
 
     @property
     def save_dir(self) -> None:
-        """None: checkpoints go under the trainer's `default_root_dir`, not into the run."""
+        """None: checkpoints stay under `default_root_dir`, not in the run."""
         return None
 
     @property
@@ -127,7 +135,7 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
     @property
     @rank_zero_experiment
     def experiment(self) -> Run:
-        """The `nb.Run`, for logging media: `self.logger.experiment.add_image(...)`."""
+        """The `nb.Run`, for logging media (`experiment.add_image(...)`)."""
         return self._slot.get()
 
     @rank_zero_only
@@ -136,7 +144,9 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
         self._slot.configure(plain(params))
 
     @rank_zero_only
-    def log_metrics(self, metrics: Mapping[str, Any], step: int | None = None) -> None:
+    def log_metrics(
+        self, metrics: Mapping[str, Any], step: int | None = None
+    ) -> None:
         """Log metrics as scalars at `step`."""
         values = numbers(metrics)
 
@@ -172,7 +182,9 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
 
     def _add_checkpoint(self, run: Run, callback: Any) -> None:
         """Add the best (or last) checkpoint file as an artifact version."""
-        path = getattr(callback, "best_model_path", "") or getattr(callback, "last_model_path", "")
+        path = getattr(callback, "best_model_path", "") or getattr(
+            callback, "last_model_path", ""
+        )
 
         if not path or not os.path.exists(path):
             return
@@ -186,4 +198,6 @@ class NuBoardLogger(Logger):  # type: ignore[misc]
         if score is not None:
             metadata["score"] = float(score)
 
-        run.add_artifact(self._model_name, path, type="checkpoint", metadata=metadata)
+        run.add_artifact(
+            self._model_name, path, type="checkpoint", metadata=metadata
+        )

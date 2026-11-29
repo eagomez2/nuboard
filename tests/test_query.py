@@ -66,7 +66,9 @@ def test_group_and_agg():
     assert parse("group by lr agg mean±std").agg == "std"
 
 
-@pytest.mark.parametrize("bad", ["where", "status !", "group lr", "agg nope", "where (a = 1"])
+@pytest.mark.parametrize(
+    "bad", ["where", "status !", "group lr", "agg nope", "where (a = 1"]
+)
 def test_errors(bad):
     with pytest.raises(QueryError):
         parse(bad)
@@ -83,26 +85,45 @@ def test_vocabulary_lists_fields_with_their_common_values():
 
     runs = [
         *RUNS,
-        {"name": "d", "config": {"flag": True, "n": 1, "big": [1, 2]}, "fields": {"stage": "b"}},
+        {
+            "name": "d",
+            "config": {"flag": True, "n": 1, "big": [1, 2]},
+            "fields": {"stage": "b"},
+        },
     ]
     fields = {f["name"]: f for f in vocabulary(runs)}
     assert fields["status"]["kind"] == "run"
-    assert set(fields["status"]["values"]) == {"finished", "crashed", "running"}
+    assert set(fields["status"]["values"]) == {
+        "finished",
+        "crashed",
+        "running",
+    }
     assert fields["tags"]["values"][0] == "sweep"  # most common first
-    assert fields["config.lr"]["values"] == [1e-3, 3e-4] and fields["config.lr"]["runs"] == 3
+    assert (
+        fields["config.lr"]["values"] == [1e-3, 3e-4]
+        and fields["config.lr"]["runs"] == 3
+    )
     assert fields["config.opt.wd"]["kind"] == "config"
-    assert fields["config.flag"]["values"] == [True] and fields["config.n"]["values"] == [1]
-    assert fields["config.big"]["values"] == []  # lists are not offered as values
+    assert fields["config.flag"]["values"] == [True] and fields["config.n"][
+        "values"
+    ] == [1]
+    # lists are not offered as values
+    assert fields["config.big"]["values"] == []
     assert fields["fields.stage"] == {
         "name": "fields.stage",
         "kind": "field",
         "runs": 1,
         "values": ["b"],
     }
-    assert fields["train/loss"]["kind"] == "metric" and fields["train/loss"]["runs"] == 2
+    assert (
+        fields["train/loss"]["kind"] == "metric"
+        and fields["train/loss"]["runs"] == 2
+    )
     assert fields["starred"]["values"] == [False]
     kinds = [f["kind"] for f in vocabulary(runs)]
-    assert kinds == sorted(kinds, key=["run", "config", "field", "metric"].index)
+    assert kinds == sorted(
+        kinds, key=["run", "config", "field", "metric"].index
+    )
 
 
 def test_vocabulary_caps_values_and_keys():

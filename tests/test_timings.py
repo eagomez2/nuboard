@@ -1,4 +1,4 @@
-"""The viewer's timer summaries (`nuboard.timings`) and the Timing tab's endpoints."""
+"""The viewer's timer summaries and the Timing tab's endpoints."""
 
 from __future__ import annotations
 
@@ -21,10 +21,17 @@ T0 = 1_700_000_000.0
 def two_ranks(tmp_path):
     """A 100-second run of 10 steps on 2 ranks, with exact spans.
 
-    Each step: `train` (6 s on rank 0, 6.4 s on rank 1) with `data` summed inside
-    it, then `val` (2 s); rank 0 then runs `ckpt` (0.3 s, 1.3 s at step 7).
+    Each step: `train` (6 s on rank 0, 6.4 s on rank 1) with `data` summed
+    inside it, then `val` (2 s); rank 0 then runs `ckpt` (0.3 s, 1.3 s at step
+    7).
     """
-    run = nb.init("t", capture_env=False, system_metrics=False, capture_console=False, _started=T0)
+    run = nb.init(
+        "t",
+        capture_env=False,
+        system_metrics=False,
+        capture_console=False,
+        _started=T0,
+    )
     other = Writer(run.path, 1, run.session)
     run._ensure_writer()
     assert run._writer is not None
@@ -54,17 +61,25 @@ def test_timer_keys_skip_hidden_counts(two_ranks):
 def test_summary_of_one_rank(two_ranks):
     _, reader, meta = two_ranks
     s = summarize(reader, meta, rank=0)
-    assert (s["ranks"], s["rank"], s["wall"], s["steps"]) == ([0, 1], 0, 100.0, 10)
+    assert (s["ranks"], s["rank"], s["wall"], s["steps"]) == (
+        [0, 1],
+        0,
+        100.0,
+        10,
+    )
     rows = {t["name"]: t for t in s["timers"]}
     # tree order: a child right after its parent
     assert [t["name"] for t in s["timers"]] == ["train", "data", "val", "ckpt"]
     assert rows["data"]["parent"] == "train" and rows["data"]["depth"] == 1
     assert rows["data"]["accumulated"] and rows["data"]["calls"] == 500
     assert rows["ckpt"]["parent"] is None  # after val, not inside it
-    assert rows["train"]["total"] == pytest.approx(60) and rows["train"]["share"] == pytest.approx(
-        0.6
+    assert rows["train"]["total"] == pytest.approx(60) and rows["train"][
+        "share"
+    ] == pytest.approx(0.6)
+    assert (
+        rows["ckpt"]["mean"] == pytest.approx(0.4)
+        and rows["ckpt"]["p95"] > 0.3
     )
-    assert rows["ckpt"]["mean"] == pytest.approx(0.4) and rows["ckpt"]["p95"] > 0.3
     # untimed: the wall time no top-level timer covered (100 - 60 - 20 - 4)
     assert s["untimed"]["total"] == pytest.approx(16, abs=1e-3)
     # rank 0 waits for the slower rank 1 at the end of each train span
@@ -87,8 +102,14 @@ def test_spans_of_one_step(two_ranks):
     _, reader, meta = two_ranks
     out = spans(reader, meta, 7)
     assert (out["step"], out["prev"], out["next"]) == (7, 6, 8)
-    lanes = {lane["rank"]: {sp["name"]: sp for sp in lane["spans"]} for lane in out["ranks"]}
-    assert lanes[0]["ckpt"]["start"] == pytest.approx(8.6) and lanes[0]["ckpt"]["seconds"] == 1.3
+    lanes = {
+        lane["rank"]: {sp["name"]: sp for sp in lane["spans"]}
+        for lane in out["ranks"]
+    }
+    assert (
+        lanes[0]["ckpt"]["start"] == pytest.approx(8.6)
+        and lanes[0]["ckpt"]["seconds"] == 1.3
+    )
     assert lanes[0]["data"]["accumulated"] and lanes[0]["data"]["count"] == 50
     assert "ckpt" not in lanes[1]
     assert spans(reader, meta, None)["step"] == 9  # the last step by default
@@ -103,15 +124,35 @@ def test_endpoints(two_ranks, tmp_path):
         assert c.get(f"/api/runs/{key}").json()["timing"] is True
         one = c.get(f"/api/runs/{key}/timing").json()
         assert one["rank"] == 0 and len(one["timers"]) == 4
-        assert c.get(f"/api/runs/{key}/timing", params={"rank": "all"}).json()["rank"] is None
-        assert c.get(f"/api/runs/{key}/timing", params={"rank": "x"}).status_code == 400
-        assert c.get(f"/api/runs/{key}/timing/spans", params={"step": 3}).json()["step"] == 3
-        assert c.get(f"/api/runs/{key}/timing/spans", params={"step": "x"}).status_code == 400
+        assert (
+            c.get(f"/api/runs/{key}/timing", params={"rank": "all"}).json()[
+                "rank"
+            ]
+            is None
+        )
+        assert (
+            c.get(f"/api/runs/{key}/timing", params={"rank": "x"}).status_code
+            == 400
+        )
+        assert (
+            c.get(f"/api/runs/{key}/timing/spans", params={"step": 3}).json()[
+                "step"
+            ]
+            == 3
+        )
+        assert (
+            c.get(
+                f"/api/runs/{key}/timing/spans", params={"step": "x"}
+            ).status_code
+            == 400
+        )
         assert c.get("/api/runs/nope/timing").status_code == 404
 
 
 def test_a_run_without_timers_has_no_timing_tab(tmp_path):
-    with nb.init("t", capture_env=False, system_metrics=False, capture_console=False) as run:
+    with nb.init(
+        "t", capture_env=False, system_metrics=False, capture_console=False
+    ) as run:
         run.add_scalar("loss", 1.0, step=0)
 
     app = create_app(tmp_path / "exp", cache_dir=tmp_path / "cache")
@@ -123,7 +164,11 @@ def test_a_run_without_timers_has_no_timing_tab(tmp_path):
 
 def test_a_renamed_prefix_is_read_from_run_json(tmp_path):
     with nb.init(
-        "t", capture_env=False, system_metrics=False, capture_console=False, timing_prefix="perf"
+        "t",
+        capture_env=False,
+        system_metrics=False,
+        capture_console=False,
+        timing_prefix="perf",
     ) as run:
         with run.timer("epoch", step=0):
             pass
@@ -134,4 +179,6 @@ def test_a_renamed_prefix_is_read_from_run_json(tmp_path):
         rec = c.get("/api/runs").json()["runs"][0]
         assert rec["prefixes"] == {"system": "system", "timing": "perf"}
         out = c.get(f"/api/runs/{rec['key']}/timing").json()
-        assert out["prefix"] == "perf" and out["timers"][0]["key"] == "perf/epoch"
+        assert (
+            out["prefix"] == "perf" and out["timers"][0]["key"] == "perf/epoch"
+        )

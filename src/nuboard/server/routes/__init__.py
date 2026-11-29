@@ -1,1 +1,1 @@
-"""The viewer's routes, one module per area; each `routes(ctx)` returns its list."""
+"""The viewer's routes, one module per area; `routes(ctx)` lists them."""

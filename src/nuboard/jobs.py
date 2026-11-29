@@ -1,9 +1,9 @@
 """Jobs: more than one process writing to the same run.
 
 A run's main job is whatever process created it; its state lives in `run.json`
-as always. Another process can join the run with `init(..., run_id=ID, job="eval")`.
-Such a helper job writes its scalars and media to its own session files and
-its state (status, heartbeat, summary, inputs, outputs, baselines) to
+as always. Another process can join the run with `init(..., run_id=ID,
+job="eval")`. Such a helper job writes its scalars and media to its own session
+files and its state (status, heartbeat, summary, inputs, outputs, baselines) to
 `jobs/<job>.json`, never to `run.json`, so the two cannot overwrite each other.
 
 `read_meta` returns `run.json` with the helper jobs merged in: their summaries,
@@ -49,19 +49,21 @@ def read_jobs(run_dir: str | os.PathLike[str]) -> list[dict[str, Any]]:
     return out
 
 
-def merge_jobs(meta: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
+def merge_jobs(
+    meta: dict[str, Any], jobs: list[dict[str, Any]]
+) -> dict[str, Any]:
     """Merge helper jobs into a run's metadata (in place) and return it.
 
-    The main job's summary and baselines win when a helper logged the same name.
-    Inputs and outputs of a helper get `job` set to its name.
+    The main job's summary and baselines win when a helper logged the same
+    name. Inputs and outputs of a helper get `job` set to its name.
 
     Args:
         meta: Contents of `run.json`.
         jobs: Helper job states, from `read_jobs`.
 
     Returns:
-        `meta`, with `jobs` listing `{job, status, started, ended, heartbeat, error,
-        host}` for each helper.
+        `meta`, with `jobs` listing `{job, status, started, ended, heartbeat,
+        error, host}` for each helper.
     """
 
     if not jobs:
@@ -82,8 +84,16 @@ def merge_jobs(meta: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, An
         for k, v in (j.get("baselines") or {}).items():
             baselines.setdefault(k, v)
 
-        inputs += [{**r, "job": name} for r in j.get("inputs") or [] if isinstance(r, dict)]
-        outputs += [{**r, "job": name} for r in j.get("outputs") or [] if isinstance(r, dict)]
+        inputs += [
+            {**r, "job": name}
+            for r in j.get("inputs") or []
+            if isinstance(r, dict)
+        ]
+        outputs += [
+            {**r, "job": name}
+            for r in j.get("outputs") or []
+            if isinstance(r, dict)
+        ]
         listed.append(
             {
                 "job": name,
@@ -102,11 +112,21 @@ def merge_jobs(meta: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, An
     if counts:
         meta["media_count"] = sum(counts)
 
-    meta.update(summary=summary, baselines=baselines, inputs=inputs, outputs=outputs, jobs=listed)
+    meta.update(
+        summary=summary,
+        baselines=baselines,
+        inputs=inputs,
+        outputs=outputs,
+        jobs=listed,
+    )
     return meta
 
 
 def read_meta(run_dir: str | os.PathLike[str]) -> dict[str, Any] | None:
-    """Return a run's `run.json` with its helper jobs merged in, or None if unreadable."""
+    """Return a run's `run.json` with helper jobs merged in, or None."""
     meta = _fs.read_json(Path(run_dir) / "run.json", None)
-    return merge_jobs(meta, read_jobs(run_dir)) if isinstance(meta, dict) else None
+    return (
+        merge_jobs(meta, read_jobs(run_dir))
+        if isinstance(meta, dict)
+        else None
+    )

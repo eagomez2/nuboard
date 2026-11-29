@@ -1,21 +1,23 @@
 """Markdown reports and typed run properties stored in a project folder.
 
 Reports are plain Markdown files in `<project>/reports/<name>.md`. A logged
-image, audio clip, figure, HTML page or text is embedded with an image line whose
-target is a media reference:
+image, audio clip, figure, HTML page or text is embedded with an image line
+whose target is a media reference:
 
-    ![Reconstructions at the best step](media:20261016T0815-bc799713/samples/recon@1200)
+    ![Reconstructions at the best
+    step](media:20261016T0815-bc799713/samples/recon@1200)
 
 that is `media:<run id>/<media key>@<step>`. The viewer renders the item in
 place, and `export_report` writes a zip with the Markdown and the files.
 
 A chart saved from the viewer is a PNG snapshot in `reports/files/` whose image
-title describes the chart (`![loss](files/x.png "chart:metric=loss&runs=...")`);
-the viewer draws it live, other Markdown viewers show the snapshot.
+title describes the chart (`![loss](files/x.png
+"chart:metric=loss&runs=...")`); the viewer draws it live, other Markdown
+viewers show the snapshot.
 
-Images and text files uploaded in the editor are stored in `reports/files/` too,
-named by a hash of their content (see `save_upload`). An image is a plain image
-line; an attached text file is a link titled `attachment`
+Images and text files uploaded in the editor are stored in `reports/files/`
+too, named by a hash of their content (see `save_upload`). An image is a plain
+image line; an attached text file is a link titled `attachment`
 (`[train.log](files/3f2a....log "attachment")`), which the viewer shows as a
 collapsible block.
 
@@ -42,10 +44,16 @@ from . import _fs
 from ._waveform import waveform_bundle
 
 REF = re.compile(r"!\[(?P<alt>[^\]]*)\]\(media:(?P<ref>[^)\s]+)\)")
-# a report-local image such as a chart snapshot: `![caption](files/x.png "chart:...")`
-LOCAL = re.compile(r'!\[(?P<alt>[^\]]*)\]\((?P<path>files/[^)\s"]+)(?:\s+"[^"]*")?\)')
-# a link to a report-local file, such as an attachment: `[a.log](files/x.log "attachment")`
-LOCAL_LINK = re.compile(r'(?<!!)\[(?P<label>[^\]]*)\]\((?P<path>files/[^)\s"]+)(?:\s+"[^"]*")?\)')
+# a report-local image such as a chart snapshot: `![caption](files/x.png
+# "chart:...")`
+LOCAL = re.compile(
+    r'!\[(?P<alt>[^\]]*)\]\((?P<path>files/[^)\s"]+)(?:\s+"[^"]*")?\)'
+)
+# a link to a report-local file, such as an attachment: `[a.log](files/x.log
+# "attachment")`
+LOCAL_LINK = re.compile(
+    r'(?<!!)\[(?P<label>[^\]]*)\]\((?P<path>files/[^)\s"]+)(?:\s+"[^"]*")?\)'
+)
 FIELD_TYPES = ("text", "number", "choice", "tags", "bool", "date", "link")
 _EXT = {
     "image/png": ".png",
@@ -63,7 +71,8 @@ _EXT = {
     "application/vnd.plotly.v1+json": ".plotly.json",
     "application/vnd.vegalite+json": ".vl.json",
     "application/vnd.bokeh+json": ".bokeh.json",
-    # a waveform figure: a zip of its audio, signals and metadata (see `_waveform.py`)
+    # a waveform figure: a zip of its audio, signals and metadata (see
+    # `_waveform.py`)
     "application/x-nuboard-waveform": ".zip",
 }
 
@@ -84,7 +93,8 @@ class MediaRef:
 
     def __str__(self) -> str:
         """Return the reference as written after `media:`."""
-        return f"{quote(self.run_id, safe='')}/{quote(self.key, safe='/')}@{self.step}"
+        run_id, key = quote(self.run_id, safe=""), quote(self.key, safe="/")
+        return f"{run_id}/{key}@{self.step}"
 
 
 def parse_ref(text: str) -> MediaRef:
@@ -102,7 +112,9 @@ def parse_ref(text: str) -> MediaRef:
     head, sep, step = unquote(text).rpartition("@")
     run_id, slash, key = head.partition("/")
 
-    if not (sep and slash and run_id and key) or not re.fullmatch(r"-?\d+", step):
+    if not (sep and slash and run_id and key) or not re.fullmatch(
+        r"-?\d+", step
+    ):
         raise ValueError(f"not a media reference: {text!r}")
 
     return MediaRef(run_id, key, int(step))
@@ -142,7 +154,11 @@ def report_names(project_dir: Path) -> list[dict[str, Any]]:
 
 def report_path(project_dir: Path, name: str) -> Path:
     """Return the file of report `name`, sanitized to a safe file name."""
-    return project_dir / "reports" / (_fs.sanitize(name.removesuffix(".md"), "report") + ".md")
+    return (
+        project_dir
+        / "reports"
+        / (_fs.sanitize(name.removesuffix(".md"), "report") + ".md")
+    )
 
 
 def report_rev(path: Path) -> str | None:
@@ -224,7 +240,10 @@ def export_report(
             found = resolve(ref)
 
             if found is None:
-                return f"*(missing: {ref.key} at step {ref.step} of run {ref.run_id})*"
+                return (
+                    f"*(missing: {ref.key} at step {ref.step} of run "
+                    f"{ref.run_id})*"
+                )
 
             item, data = found
 
@@ -235,8 +254,12 @@ def export_report(
                 return f"{caption}{fence}text\n{body}\n{fence}"
 
             mime = str(item.get("mime", ""))
-            stem = _fs.sanitize(f"{ref.run_id}-{ref.key.replace('/', '_')}-{ref.step}", "item")
-            name = used.setdefault(str(ref), f"files/{stem}{_EXT.get(mime, '.bin')}")
+            stem = _fs.sanitize(
+                f"{ref.run_id}-{ref.key.replace('/', '_')}-{ref.step}", "item"
+            )
+            name = used.setdefault(
+                str(ref), f"files/{stem}{_EXT.get(mime, '.bin')}"
+            )
 
             label = alt or f"{ref.key} at step {ref.step}"
 
@@ -247,7 +270,9 @@ def export_report(
                         "name": item.get("run_name", ref.run_id),
                         "project": item.get("project"),
                     }
-                    data = waveform_bundle(item, data, run=run, key=ref.key, step=ref.step)
+                    data = waveform_bundle(
+                        item, data, run=run, key=ref.key, step=ref.step
+                    )
 
                 zf.writestr(name, data)
 
@@ -257,7 +282,7 @@ def export_report(
             return f"[{label}]({name})"
 
         def copy_local(match: re.Match[str]) -> str:
-            """Copy one report-local image into the zip, dropping the live-chart title."""
+            """Copy a report-local image into the zip, without its title."""
             path = match.group("path")
             data = local(path) if local else None
 
@@ -270,7 +295,7 @@ def export_report(
             return f"![{match.group('alt')}]({path})"
 
         def copy_linked(match: re.Match[str]) -> str:
-            """Copy one linked report-local file (an attachment) into the zip."""
+            """Copy a linked report-local file (an attachment) into the zip."""
             path = match.group("path")
             data = local(path) if local else None
 
@@ -283,20 +308,23 @@ def export_report(
             return f"[{match.group('label')}]({path})"
 
         # local files first
-        body = REF.sub(replace, LOCAL_LINK.sub(copy_linked, LOCAL.sub(copy_local, text)))
+        body = REF.sub(
+            replace, LOCAL_LINK.sub(copy_linked, LOCAL.sub(copy_local, text))
+        )
         zf.writestr(f"{_fs.sanitize(title, 'report')}.md", body)
 
     return buf.getvalue()
 
 
 def save_snapshot(project_dir: Path, report: str, png: bytes) -> str:
-    """Store a chart snapshot next to the reports and return its report-relative path.
+    """Store a chart snapshot by the reports; return its relative path.
 
     Args:
         project_dir: The project's folder.
         report: The report the snapshot belongs to; used in the file name.
-        png: The image: a PNG, or an SVG drawing without scripts, event handlers, links or
-            embedded HTML (the Timeline is saved as SVG so its hover titles survive).
+        png: The image: a PNG, or an SVG drawing without scripts, event
+            handlers, links or embedded HTML (the Timeline is saved as SVG so
+            its hover titles survive).
 
     Returns:
         The path to write in the report, such as `files/findings-1a2b3c4d.png`.
@@ -323,7 +351,8 @@ def save_snapshot(project_dir: Path, report: str, png: bytes) -> str:
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_TEXT_BYTES = 5 * 1024 * 1024
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
-# Report files are served with a type chosen from their extension here, never guessed
+# Report files are served with a type chosen from their extension here, never
+# guessed
 IMAGE_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -340,19 +369,22 @@ AUDIO_TYPES = {
     ".webm": "audio/webm",
 }
 TEXT_EXTENSIONS = frozenset(
-    ".txt .md .markdown .log .csv .tsv .json .jsonl .yaml .yml .toml .ini .cfg .conf .xml "
-    ".py .ipynb .sh .bash .zsh .ps1 .bat .js .mjs .ts .tsx .jsx .c .h .cc .cpp .hpp .cu .cuh "
-    ".rs .go .java .kt .scala .swift .rb .php .pl .lua .r .jl .m .sql .tex .bib .rst "
+    ".txt .md .markdown .log .csv .tsv .json .jsonl .yaml .yml .toml .ini "
+    ".cfg .conf .xml "
+    ".py .ipynb .sh .bash .zsh .ps1 .bat .js .mjs .ts .tsx .jsx .c .h .cc "
+    ".cpp .hpp .cu .cuh "
+    ".rs .go .java .kt .scala .swift .rb .php .pl .lua .r .jl .m .sql .tex "
+    ".bib .rst "
     ".diff .patch .proto .gradle .cmake .mk .dockerfile .env".split()
 )
 
 
 class UploadError(ValueError):
-    """An upload that was refused: too large, of the wrong type, or not UTF-8 text."""
+    """A refused upload: too large, the wrong type, or not UTF-8 text."""
 
 
 def image_type(data: bytes) -> str | None:
-    """Return the extension of a PNG, JPEG, GIF or WebP image from its first bytes, or None."""
+    """Return the extension of a PNG, JPEG, GIF or WebP image, or None."""
 
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return ".png"
@@ -370,7 +402,7 @@ def image_type(data: bytes) -> str | None:
 
 
 def audio_type(data: bytes) -> str | None:
-    """Return the extension of a WAV, FLAC, MP3, Ogg, M4A or WebM file from its first bytes.
+    """Return the extension of an audio file from its first bytes.
 
     None when the bytes are none of these.
     """
@@ -381,9 +413,13 @@ def audio_type(data: bytes) -> str | None:
     if data.startswith(b"fLaC"):
         return ".flac"
 
-    # an ID3 tag, or an MPEG audio frame: 11 sync bits, then a layer that is not 0 (that is AAC)
+    # an ID3 tag, or an MPEG audio frame: 11 sync bits, then a layer that is
+    # not 0 (that is AAC)
     if data.startswith(b"ID3") or (
-        len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0 and data[1] & 0x06
+        len(data) > 1
+        and data[0] == 0xFF
+        and data[1] & 0xE0 == 0xE0
+        and data[1] & 0x06
     ):
         return ".mp3"
 
@@ -406,7 +442,7 @@ def save_upload(
     kind: str,
     max_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Check an image, audio or text file uploaded into a report and store it in `reports/files/`.
+    """Check a file uploaded into a report; store it in `reports/files/`.
 
     The type is decided from the bytes, never from the file name or the
     browser: an image must be a PNG, JPEG, GIF or WebP (or an SVG drawing that
@@ -419,8 +455,8 @@ def save_upload(
     Args:
         project_dir: The project's folder.
         data: The file's bytes.
-        filename: The name it was uploaded with; only its extension is used, for
-            a text file (`.txt` when it is not a known text extension).
+        filename: The name it was uploaded with; only its extension is used,
+            for a text file (`.txt` when it is not a known text extension).
         kind: `image`, `audio` or `text`.
         max_bytes: The size limit, or None for `MAX_IMAGE_BYTES`,
             `MAX_AUDIO_BYTES` or `MAX_TEXT_BYTES`.
@@ -430,14 +466,21 @@ def save_upload(
         `kind`, `size` and `name` (the uploaded file name, without folders).
 
     Raises:
-        UploadError: If the file is empty, too large or not of an accepted type.
+        UploadError: If the file is empty, too large or not of an accepted
+            type.
     """
     name = re.split(r"[\\/]", filename)[-1] or "file"
 
-    limits = {"image": MAX_IMAGE_BYTES, "audio": MAX_AUDIO_BYTES, "text": MAX_TEXT_BYTES}
+    limits = {
+        "image": MAX_IMAGE_BYTES,
+        "audio": MAX_AUDIO_BYTES,
+        "text": MAX_TEXT_BYTES,
+    }
 
     if kind not in limits:
-        raise UploadError(f"unknown upload kind {kind!r}; expected image, audio or text")
+        raise UploadError(
+            f"unknown upload kind {kind!r}; expected image, audio or text"
+        )
 
     limit = max_bytes if max_bytes is not None else limits[kind]
 
@@ -446,7 +489,8 @@ def save_upload(
 
     if len(data) > limit:
         raise UploadError(
-            f"{name} is {len(data) / 1e6:.1f} MB; {kind} files can be at most {limit / 1e6:.0f} MB"
+            f"{name} is {len(data) / 1e6:.1f} MB; {kind} files can be at "
+            f"most {limit / 1e6:.0f} MB"
         )
 
     if kind == "image":
@@ -454,13 +498,16 @@ def save_upload(
 
         if ext is None:
             raise UploadError(
-                f"{name} is not a PNG, JPEG, GIF or WebP image (or a plain SVG drawing)"
+                f"{name} is not a PNG, JPEG, GIF or WebP image (or a plain "
+                "SVG drawing)"
             )
     elif kind == "audio":
         ext = audio_type(data)
 
         if ext is None:
-            raise UploadError(f"{name} is not a WAV, FLAC, MP3, Ogg, M4A or WebM audio file")
+            raise UploadError(
+                f"{name} is not a WAV, FLAC, MP3, Ogg, M4A or WebM audio file"
+            )
     else:
         if b"\x00" in data:
             raise UploadError(f"{name} is not a text file: it has NUL bytes")
@@ -480,15 +527,21 @@ def save_upload(
     if not (folder / stored).exists():
         _fs.atomic_write_bytes(folder / stored, data)
 
-    return {"path": f"files/{stored}", "kind": kind, "size": len(data), "name": name}
+    return {
+        "path": f"files/{stored}",
+        "kind": kind,
+        "size": len(data),
+        "name": name,
+    }
 
 
 def served_type(name: str) -> tuple[str, bool]:
-    """Return the `Content-Type` a report file is served with, and whether it is a download.
+    """Return a report file's `Content-Type`, and whether to download it.
 
-    Images and audio are shown inline with their type, text files are sent as UTF-8
-    `text/plain` attachments, and anything else as an `application/octet-stream`
-    attachment, so a file renamed to `.html` never renders.
+    Images and audio are shown inline with their type, text files are sent as
+    UTF-8 `text/plain` attachments, and anything else as an
+    `application/octet-stream` attachment, so a file renamed to `.html` never
+    renders.
     """
     ext = Path(name).suffix.lower()
 
@@ -505,12 +558,13 @@ def served_type(name: str) -> tuple[str, bool]:
 
 
 _UNSAFE_SVG = re.compile(
-    rb"<script|<foreignobject|<iframe|<object|<embed|javascript:|href\s*=|\son\w+\s*=", re.I
+    rb"<script|<foreignobject|<iframe|<object|<embed|javascript:|href\s*=|\son\w+\s*=",
+    re.I,
 )
 
 
 def _safe_svg(data: bytes) -> bool:
-    """Return whether `data` is an SVG drawing with nothing that could run or load anything."""
+    """Return whether `data` is an SVG that cannot run or load anything."""
 
     try:
         text = data.decode("utf-8")
@@ -562,7 +616,10 @@ def clean_fields(fields: list[Any]) -> list[dict[str, Any]]:
             raise ValueError("a property needs a name")
 
         if kind not in FIELD_TYPES:
-            raise ValueError(f"unknown property type {kind!r}; use one of {', '.join(FIELD_TYPES)}")
+            raise ValueError(
+                f"unknown property type {kind!r}; use one of "
+                f"{', '.join(FIELD_TYPES)}"
+            )
 
         if name in seen:
             continue
@@ -571,7 +628,9 @@ def clean_fields(fields: list[Any]) -> list[dict[str, Any]]:
         item: dict[str, Any] = {"name": name, "type": kind}
 
         if kind in ("choice", "tags"):
-            item["options"] = [str(o) for o in f.get("options") or [] if str(o).strip()]
+            item["options"] = [
+                str(o) for o in f.get("options") or [] if str(o).strip()
+            ]
 
         if kind == "number" and f.get("unit"):
             item["unit"] = str(f["unit"])
@@ -605,7 +664,9 @@ def check_field(field: dict[str, Any], value: Any) -> None:
 
     if kind == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"{name} is a number property; {value!r} is not a number")
+            raise ValueError(
+                f"{name} is a number property; {value!r} is not a number"
+            )
 
     elif kind == "bool":
         if not isinstance(value, bool):
@@ -616,16 +677,23 @@ def check_field(field: dict[str, Any], value: Any) -> None:
             raise ValueError(f"{name} must be one of: {', '.join(options)}")
 
     elif kind == "tags":
-        if not isinstance(value, list) or (options and any(v not in options for v in value)):
+        if not isinstance(value, list) or (
+            options and any(v not in options for v in value)
+        ):
             raise ValueError(f"{name} takes tags from: {', '.join(options)}")
 
     elif kind == "date":
-        if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        if not isinstance(value, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}", value
+        ):
             raise ValueError(f"{name} is a date property; use YYYY-MM-DD")
 
     elif kind == "link":
         if not isinstance(value, str) or not re.match(r"https?://\S+$", value):
-            raise ValueError(f"{name} is a link property; use an http:// or https:// address")
+            raise ValueError(
+                f"{name} is a link property; use an http:// or https:// "
+                "address"
+            )
 
 
 def clean_audio_notes(notes: Any) -> list[dict[str, Any]]:
@@ -652,7 +720,10 @@ def clean_audio_notes(notes: Any) -> list[dict[str, Any]]:
 
         start, end, text = n.get("start"), n.get("end"), n.get("text")
 
-        if any(isinstance(t, bool) or not isinstance(t, (int, float)) for t in (start, end)):
+        if any(
+            isinstance(t, bool) or not isinstance(t, (int, float))
+            for t in (start, end)
+        ):
             raise ValueError("a note's start and end are numbers of seconds")
 
         start, end = float(start), float(end)  # pyright: ignore[reportArgumentType]
@@ -660,11 +731,22 @@ def clean_audio_notes(notes: Any) -> list[dict[str, Any]]:
         if not isinstance(text, str) or not text.strip():
             raise ValueError("a note needs some text")
 
-        if not (math.isfinite(start) and math.isfinite(end)) or start < 0 or end < start:
+        if (
+            not (math.isfinite(start) and math.isfinite(end))
+            or start < 0
+            or end < start
+        ):
             raise ValueError("a note ends after it starts, at or after 0 s")
 
         note_id = str(n.get("id") or f"{start:.3f}-{end:.3f}")[:64]
-        out.append({"id": note_id, "start": start, "end": end, "text": text.strip()[:2000]})
+        out.append(
+            {
+                "id": note_id,
+                "start": start,
+                "end": end,
+                "text": text.strip()[:2000],
+            }
+        )
 
     return sorted(out, key=lambda n: (n["start"], n["end"]))
 

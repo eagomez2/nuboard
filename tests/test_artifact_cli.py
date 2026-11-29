@@ -16,7 +16,7 @@ def _args(*argv):
 
 
 def _run(argv, answers=(), interactive=True):
-    """Run a command with scripted answers; return (exit code, printed lines, prompts)."""
+    """Run a command with scripted answers; return code, lines, prompts."""
     said, asked, left = [], [], list(answers)
 
     def ask(prompt):
@@ -27,7 +27,9 @@ def _run(argv, answers=(), interactive=True):
 
         return left.pop(0)
 
-    code = cli.main(_args(*argv), ask=ask, say=said.append, interactive=interactive)
+    code = cli.main(
+        _args(*argv), ask=ask, say=said.append, interactive=interactive
+    )
     return code, said, asked
 
 
@@ -41,30 +43,36 @@ def data(tmp_path):
 
 
 def test_checks_reject_bad_values_with_a_reason(data):
-    with pytest.raises(cli.Invalid, match="give the project"):
+    with pytest.raises(cli.InvalidValueError, match="give the project"):
         cli.check_name("fineweb")
 
-    with pytest.raises(cli.Invalid, match="letters, digits"):
+    with pytest.raises(cli.InvalidValueError, match="letters, digits"):
         cli.check_name("datasets/fine web")
 
     assert cli.check_name(" /datasets/fineweb-edu/ ") == "datasets/fineweb-edu"
 
-    with pytest.raises(cli.Invalid, match="does not exist"):
+    with pytest.raises(cli.InvalidValueError, match="does not exist"):
         cli.check_path(str(data / "nope"))
 
     (data.parent / "empty").mkdir()
 
-    with pytest.raises(cli.Invalid, match="has no files"):
+    with pytest.raises(cli.InvalidValueError, match="has no files"):
         cli.check_path(str(data.parent / "empty"))
 
-    assert cli.check_store("r") == "reference" and cli.check_type("ch") == "checkpoint"
+    assert (
+        cli.check_store("r") == "reference"
+        and cli.check_type("ch") == "checkpoint"
+    )
 
-    assert cli.check_type("tokenizer") == "tokenizer" and cli.check_type("Model") == "model"
+    assert (
+        cli.check_type("tokenizer") == "tokenizer"
+        and cli.check_type("Model") == "model"
+    )
 
-    with pytest.raises(cli.Invalid):
+    with pytest.raises(cli.InvalidValueError):
         cli.check_type("data set")
 
-    with pytest.raises(cli.Invalid):
+    with pytest.raises(cli.InvalidValueError):
         cli.check_description("   ")
 
 
@@ -77,7 +85,7 @@ def test_metadata_values_get_their_type():
     assert cli.parse_meta('langs:json=["en", "es"]') == ("langs", ["en", "es"])
 
     for bad in ("rows", "bad key=1", "n:int=1.5", "x:date=1"):
-        with pytest.raises(cli.Invalid):
+        with pytest.raises(cli.InvalidValueError):
             cli.parse_meta(bad)
 
 
@@ -109,12 +117,24 @@ def test_flags_add_a_version_without_asking(data):
 
 def test_every_flag_error_is_reported_and_nothing_is_written(data):
     code, said, _ = _run(
-        ["add", "fw", str(data / "nope"), "--copy", "--checksum", "-t", "a b", "-m", "bad"],
+        [
+            "add",
+            "fw",
+            str(data / "nope"),
+            "--copy",
+            "--checksum",
+            "-t",
+            "a b",
+            "-m",
+            "bad",
+        ],
         interactive=False,
     )
     assert code == 2 and len(said) == 5  # name, path, type, checksum, meta
     code, said, _ = _run(["add", "datasets/fw", str(data)], interactive=False)
-    assert code == 2 and said == ["✗ missing: --reference or --copy, --type, --description"]
+    assert code == 2 and said == [
+        "✗ missing: --reference or --copy, --type, --description"
+    ]
     assert not list(data.parent.parent.rglob("manifest.json"))
 
 
@@ -144,7 +164,8 @@ def test_prompts_check_each_answer_go_back_and_edit_metadata(data):
     code, said, asked = _run(["add"], answers)
     assert code == 0
     assert sum("✗" in s for s in said) == 4
-    assert sum(a.startswith("Store") for a in asked) == 2  # asked again after going back
+    # asked again after going back
+    assert sum(a.startswith("Store") for a in asked) == 2
     art = nb.get_artifact("datasets/fw")
     assert art.reference is not None
     assert art.manifest["description"] == "two small files"
@@ -152,18 +173,41 @@ def test_prompts_check_each_answer_go_back_and_edit_metadata(data):
 
 
 def test_flags_fill_the_prompts_and_quitting_writes_nothing(data):
-    answers = ["model", "the weights", "", "q"]  # type, description, no metadata, quit
-    code, said, asked = _run(["add", "datasets/fw", str(data), "--copy"], answers)
-    assert asked[0].startswith("Type") and code == 1 and said[-1] == "Nothing written."
+    # type, description, no metadata, quit
+    answers = ["model", "the weights", "", "q"]
+    code, said, asked = _run(
+        ["add", "datasets/fw", str(data), "--copy"], answers
+    )
+    assert (
+        asked[0].startswith("Type")
+        and code == 1
+        and said[-1] == "Nothing written."
+    )
     assert not (data.parent.parent / "exp" / "datasets").exists()
-    code, said, _ = _run(["add", "datasets/fw"], [])  # Ctrl-D at the first prompt
+    # Ctrl-D at the first prompt
+    code, said, _ = _run(["add", "datasets/fw"], [])
     assert code == 1 and said[-1] == "Nothing written."
 
 
 def test_ls_and_show(data, capsys):
-    _run(["add", "datasets/fw", str(data), "--reference", "-t", "dataset", "-d", "two files"])
+    _run(
+        [
+            "add",
+            "datasets/fw",
+            str(data),
+            "--reference",
+            "-t",
+            "dataset",
+            "-d",
+            "two files",
+        ]
+    )
     code, said, _ = _run(["ls"])
-    assert code == 0 and said[0].startswith("datasets/fw:v1") and "two files" in said[0]
+    assert (
+        code == 0
+        and said[0].startswith("datasets/fw:v1")
+        and "two files" in said[0]
+    )
     code, said, _ = _run(["show", "datasets/fw"])
     assert code == 0 and said[-1] == "  ✓ files match the manifest"
     (data / "a.txt").unlink()
@@ -175,16 +219,32 @@ def test_ls_and_show(data, capsys):
 
 def test_unlink_and_restore(data):
     for _ in range(2):
-        _run(["add", "datasets/fw", str(data), "--reference", "-t", "dataset", "-d", "two files"])
+        _run(
+            [
+                "add",
+                "datasets/fw",
+                str(data),
+                "--reference",
+                "-t",
+                "dataset",
+                "-d",
+                "two files",
+            ]
+        )
 
-    assert _run(["unlink", "datasets/fw"])[0] == 2  # a version or --all is required
+    # a version or --all is required
+    assert _run(["unlink", "datasets/fw"])[0] == 2
     assert _run(["unlink", "datasets/fw:v1", "--all"])[0] == 2
     code, said, _ = _run(["unlink", "datasets/fw:v1"])
     assert code == 0 and said[0].startswith("✓ unlinked datasets/fw:v1")
     assert [line.split()[0] for line in _run(["ls"])[1]] == ["datasets/fw:v2"]
     assert "(unlinked)" in _run(["ls", "--unlinked"])[1][-1]
     assert (data / "a.txt").exists()  # referenced data is never touched
-    assert _run(["restore", "datasets/fw:v1"])[1] == ["✓ restored datasets/fw:v1"]
+    assert _run(["restore", "datasets/fw:v1"])[1] == [
+        "✓ restored datasets/fw:v1"
+    ]
     assert _run(["restore", "datasets/fw:v1"])[0] == 1  # no longer unlinked
     code, said, _ = _run(["unlink", "datasets/fw", "--all"])
-    assert code == 0 and len(said) == 2 and _run(["ls"])[1] == ["No artifacts."]
+    assert (
+        code == 0 and len(said) == 2 and _run(["ls"])[1] == ["No artifacts."]
+    )

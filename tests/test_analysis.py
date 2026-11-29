@@ -30,8 +30,12 @@ def test_group_by_values_of_mixed_types_become_strings():
 
     table = nb.load("mixed").scalars("loss", group_by="config.lr")
     assert table.schema.field("config.lr").type == "string"
-    assert sorted(set(table.column("config.lr").to_pylist())) == ["0.001", "auto"]
-    assert table.schema.field("run_id").type == "string"  # not a dictionary column
+    assert sorted(set(table.column("config.lr").to_pylist())) == [
+        "0.001",
+        "auto",
+    ]
+    # not a dictionary column
+    assert table.schema.field("run_id").type == "string"
     assert len(set(table.column("run_id").to_pylist())) == 2
 
 
@@ -54,5 +58,7 @@ def test_audio_notes_from_python():
         run.add_scalar({"loss": 1.0}, step=0)
 
     notes = {"clip@0": [{"id": "a", "start": 0.0, "end": 1.0, "text": "hiss"}]}
-    _fs.atomic_write_json(run.path / "annotations.json", {"audio_notes": notes})
+    _fs.atomic_write_json(
+        run.path / "annotations.json", {"audio_notes": notes}
+    )
     assert nb.load("notes").runs()[0].audio_notes == notes

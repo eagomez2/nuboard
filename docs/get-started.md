@@ -246,7 +246,7 @@ before:
 
 
     def spiral(n: int, rng: np.random.Generator) -> tuple[np.ndarray, np.ndarray]:
-        """Return `n` points per class of three interleaved spirals, and their labels."""
+        """Return `n` points per class of three interleaved spirals, labeled."""
 
         x, y = [], []
 
@@ -259,8 +259,10 @@ before:
         return np.concatenate(x), np.concatenate(y)
 
 
-    def init_params(rng: np.random.Generator, hidden: int) -> dict[str, np.ndarray]:
-        """Return the weights of a 2-hidden-3 network with a ReLU, He-initialized."""
+    def init_params(
+        rng: np.random.Generator, hidden: int
+    ) -> dict[str, np.ndarray]:
+        """Return the weights of a 2-hidden-3 ReLU network, He-initialized."""
 
         return {
             "w1": rng.normal(0, np.sqrt(2 / 2), (2, hidden)),
@@ -270,7 +272,9 @@ before:
         }
 
 
-    def forward(p: dict[str, np.ndarray], x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    def forward(
+        p: dict[str, np.ndarray], x: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Return the hidden activations and class probabilities for `x`."""
 
         h = np.maximum(0, x @ p["w1"] + p["b1"])
@@ -294,22 +298,32 @@ before:
         return loss, grads
 
 
-    def decision_image(p: dict[str, np.ndarray], x: np.ndarray, y: np.ndarray) -> np.ndarray:
-        """Return an HxWx3 picture of the predicted class over the plane, with the data."""
+    def decision_image(
+        p: dict[str, np.ndarray], x: np.ndarray, y: np.ndarray
+    ) -> np.ndarray:
+        """Return an HxWx3 picture of the predicted class over the plane."""
 
         size = 160
         g = np.linspace(-1.1, 1.1, size)
         grid = np.stack(np.meshgrid(g, -g), -1).reshape(-1, 2)
         _, probs = forward(p, grid)
-        img = PALETTE[probs.argmax(1)].astype(float) * (0.35 + 0.4 * probs.max(1, keepdims=True))
+        img = PALETTE[probs.argmax(1)].astype(float) * (
+            0.35 + 0.4 * probs.max(1, keepdims=True)
+        )
         img = img.reshape(size, size, 3) + 255 * 0.25
-        col = np.clip(((x[:, 0] + 1.1) / 2.2 * (size - 1)).round().astype(int), 0, size - 1)
-        row = np.clip(((1.1 - x[:, 1]) / 2.2 * (size - 1)).round().astype(int), 0, size - 1)
+        col = np.clip(
+            ((x[:, 0] + 1.1) / 2.2 * (size - 1)).round().astype(int), 0, size - 1
+        )
+        row = np.clip(
+            ((1.1 - x[:, 1]) / 2.2 * (size - 1)).round().astype(int), 0, size - 1
+        )
         img[row, col] = PALETTE[y]
         return np.clip(img, 0, 255).astype(np.uint8)
 
 
-    def train(lr: float, hidden: int = 64, epochs: int = 30, seed: int = 0) -> None:
+    def train(
+        lr: float, hidden: int = 64, epochs: int = 30, seed: int = 0
+    ) -> None:
         """Train one network and log its run to the `get-started` project."""
 
         rng = np.random.default_rng(seed)
@@ -319,15 +333,20 @@ before:
         x_train, y_train, x_val, y_val = x[:720], y[:720], x[720:], y[720:]
         config = {"lr": lr, "hidden": hidden, "epochs": epochs, "batch_size": 32}
         params = init_params(rng, hidden)
-        probe = np.argsort(-np.hypot(*x_val.T))[:10]  # the outermost points, the hardest ones
+        # the outermost points, the hardest ones
+        probe = np.argsort(-np.hypot(*x_val.T))[:10]
 
-        with nb.init("get-started", run_name=f"lr-{lr:g}", config=config, tags=["spiral"]) as run:
+        with nb.init(
+            "get-started", run_name=f"lr-{lr:g}", config=config, tags=["spiral"]
+        ) as run:
             step = 0
 
             for epoch in range(epochs):
                 # 1. Train, logging the loss of every batch
                 for i in range(0, len(y_train), 32):
-                    loss, grads = backward(params, x_train[i : i + 32], y_train[i : i + 32])
+                    loss, grads = backward(
+                        params, x_train[i : i + 32], y_train[i : i + 32]
+                    )
 
                     for k in params:
                         params[k] -= lr * grads[k]
@@ -338,24 +357,39 @@ before:
                 # 2. Evaluate once per epoch, at the step training reached
                 hidden_val, probs = forward(params, x_val)
                 pred = probs.argmax(1)
-                val_loss = float(-np.log(probs[np.arange(len(y_val)), y_val] + 1e-9).mean())
+                val_loss = float(
+                    -np.log(probs[np.arange(len(y_val)), y_val] + 1e-9).mean()
+                )
                 run.add_scalar(
-                    {"val/loss": val_loss, "val/acc": float((pred == y_val).mean())}, step=step
+                    {
+                        "val/loss": val_loss,
+                        "val/acc": float((pred == y_val).mean()),
+                    },
+                    step=step,
                 )
 
                 # 3. Media, every five epochs
                 if epoch % 5 == 4 or epoch == 0:
-                    run.add_image("val/decision", decision_image(params, x_val, y_val), step=step)
+                    run.add_image(
+                        "val/decision",
+                        decision_image(params, x_val, y_val),
+                        step=step,
+                    )
 
                     for c, name in enumerate(CLASSES):
-                        run.add_pr_curve(f"val/pr/{name}", y_val == c, probs[:, c], step=step)
+                        run.add_pr_curve(
+                            f"val/pr/{name}", y_val == c, probs[:, c], step=step
+                        )
 
                     for k in ("w1", "w2"):
                         run.add_histogram(f"params/{k}", params[k], step=step)
                         run.add_histogram(f"grads/{k}", grads[k], step=step)
 
                     centered = hidden_val - hidden_val.mean(0)
-                    pca = centered @ np.linalg.svd(centered, full_matrices=False)[2][:3].T
+                    pca = (
+                        centered
+                        @ np.linalg.svd(centered, full_matrices=False)[2][:3].T
+                    )
                     run.add_point_cloud(
                         "val/hidden",
                         pca,
@@ -379,7 +413,10 @@ before:
                         step=step,
                     )
 
-        print(f"lr={lr:g}: val/acc {float((pred == y_val).mean()):.3f}, logged to {run.path}")
+        print(
+            f"lr={lr:g}: val/acc {float((pred == y_val).mean()):.3f}, logged to "
+            f"{run.path}"
+        )
 
 
     if __name__ == "__main__":

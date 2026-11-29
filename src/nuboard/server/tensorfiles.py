@@ -29,7 +29,8 @@ from typing import Any
 TORCH_SUFFIXES = (".pth", ".pt", ".ckpt", ".bin")
 SUFFIXES = (*TORCH_SUFFIXES, ".safetensors", ".npy", ".npz")
 
-MAX_PICKLE = 256 * 1024 * 1024  # bytes of pickled structure read from a checkpoint
+# bytes of pickled structure read from a checkpoint
+MAX_PICKLE = 256 * 1024 * 1024
 MAX_HEADER = 100 * 1024 * 1024  # bytes of a safetensors JSON header
 MAX_ENTRIES = 20_000  # entries listed; the totals still count everything
 MAX_DEPTH = 64  # nesting followed in the pickled structure
@@ -150,8 +151,11 @@ def inspect_file(path: Path) -> dict[str, Any]:
             _read_torch(path, out)
     except InspectError as exc:
         out.error = str(exc)
-    except (Exception, RecursionError, MemoryError) as exc:  # never fail the request
-        out.error = f"could not read the file ({type(exc).__name__}: {exc})"[:300]
+    # never fail the request
+    except (Exception, RecursionError, MemoryError) as exc:
+        out.error = f"could not read the file ({type(exc).__name__}: {exc})"[
+            :300
+        ]
 
     return {
         "format": fmt,
@@ -187,10 +191,20 @@ class _Collector:
         self.tensors += 1
         self.params += numel
         self.bytes += size or 0
-        self._add({"path": path, "kind": "tensor", "shape": shape, "dtype": dtype, "bytes": size})
+        self._add(
+            {
+                "path": path,
+                "kind": "tensor",
+                "shape": shape,
+                "dtype": dtype,
+                "bytes": size,
+            }
+        )
 
     def value(self, path: list[str], type_: str, value: str | None) -> None:
-        self._add({"path": path, "kind": "value", "type": type_, "value": value})
+        self._add(
+            {"path": path, "kind": "value", "type": type_, "value": value}
+        )
 
 
 def _shape(v: Any) -> list[int]:
@@ -199,13 +213,17 @@ def _shape(v: Any) -> list[int]:
     if not isinstance(v, (list, tuple)) or len(v) > 64:
         raise InspectError("a tensor shape is not a list of sizes")
 
-    if not all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d < 2**62 for d in v):
+    if not all(
+        isinstance(d, int) and not isinstance(d, bool) and 0 <= d < 2**62
+        for d in v
+    ):
         raise InspectError("a tensor shape has an invalid size")
 
     return [int(d) for d in v]
 
 
-# -- safetensors ------------------------------------------------------------------------
+# -- safetensors
+# ------------------------------------------------------------------------
 def _read_safetensors(path: Path, out: _Collector) -> None:
     size = path.stat().st_size
 
@@ -213,22 +231,31 @@ def _read_safetensors(path: Path, out: _Collector) -> None:
         head = f.read(8)
 
         if len(head) < 8:
-            raise InspectError("not a safetensors file: shorter than its 8-byte header size")
+            raise InspectError(
+                "not a safetensors file: shorter than its 8-byte header size"
+            )
 
         (n,) = struct.unpack("<Q", head)
 
         if n > MAX_HEADER or n + 8 > size:
-            raise InspectError(f"not a safetensors file: header size {n} does not fit the file")
+            raise InspectError(
+                f"not a safetensors file: header size {n} does not fit the "
+                "file"
+            )
 
         raw = f.read(n)
 
     try:
         header = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError) as exc:
-        raise InspectError(f"not a safetensors file: header is not JSON ({exc})") from None
+        raise InspectError(
+            f"not a safetensors file: header is not JSON ({exc})"
+        ) from None
 
     if not isinstance(header, dict):
-        raise InspectError("not a safetensors file: header is not a JSON object")
+        raise InspectError(
+            "not a safetensors file: header is not a JSON object"
+        )
 
     meta = header.pop("__metadata__", None)
 
@@ -242,12 +269,17 @@ def _read_safetensors(path: Path, out: _Collector) -> None:
         if not isinstance(info, dict):
             raise InspectError(f"tensor {name!r} has no description")
 
-        dtype = _SAFETENSORS_DTYPES.get(str(info.get("dtype")), str(info.get("dtype")).lower())
+        dtype = _SAFETENSORS_DTYPES.get(
+            str(info.get("dtype")), str(info.get("dtype")).lower()
+        )
         out.tensor([str(name)], _shape(info.get("shape")), dtype)
 
 
-# -- NumPy --------------------------------------------------------------------------------
-def _read_npy(f: io.BufferedIOBase | Any, path: list[str], out: _Collector) -> None:
+# -- NumPy
+# -----------------------------------------------------------------------------
+def _read_npy(
+    f: io.BufferedIOBase | Any, path: list[str], out: _Collector
+) -> None:
     magic = f.read(8)
 
     if len(magic) < 8 or magic[:6] != b"\x93NUMPY":
@@ -268,18 +300,33 @@ def _read_npy(f: io.BufferedIOBase | Any, path: list[str], out: _Collector) -> N
     raw = f.read(n)
 
     try:
-        header = ast.literal_eval(raw.decode("latin-1"))  # literals only: no code runs
-    except (ValueError, SyntaxError, UnicodeDecodeError, MemoryError, RecursionError):
+        # literals only: no code runs
+        header = ast.literal_eval(raw.decode("latin-1"))
+    except (
+        ValueError,
+        SyntaxError,
+        UnicodeDecodeError,
+        MemoryError,
+        RecursionError,
+    ):
         raise InspectError(".npy header is not readable") from None
 
-    if not isinstance(header, dict) or "descr" not in header or "shape" not in header:
+    if (
+        not isinstance(header, dict)
+        or "descr" not in header
+        or "shape" not in header
+    ):
         raise InspectError(".npy header lacks descr or shape")
 
-    out.tensor(path or ["array"], _shape(header["shape"]), _numpy_dtype(header["descr"]))
+    out.tensor(
+        path or ["array"],
+        _shape(header["shape"]),
+        _numpy_dtype(header["descr"]),
+    )
 
 
 def _numpy_dtype(descr: Any) -> str:
-    """A dtype name for a .npy `descr`, without building the dtype when numpy is missing."""
+    """A dtype name for a .npy `descr`, without needing numpy."""
 
     try:
         import numpy as np
@@ -311,7 +358,8 @@ def _read_npz(path: Path, out: _Collector) -> None:
                 out.value([name[:-4]], "error", str(exc))
 
 
-# -- PyTorch --------------------------------------------------------------------------------
+# -- PyTorch
+# -----------------------------------------------------------------------------
 class _Tensor:
     """A tensor's shape and dtype, standing in for a rebuilt torch tensor."""
 
@@ -348,7 +396,7 @@ class _Opaque:
 
 
 def _opaque_class(module: str, name: str) -> type:
-    """An inert class named after the global, which records what it is given."""
+    """An inert class named after the global, recording its arguments."""
 
     def new(cls: type, *args: Any, **kwargs: Any) -> Any:
         obj = object.__new__(cls)
@@ -356,11 +404,17 @@ def _opaque_class(module: str, name: str) -> type:
         object.__setattr__(obj, "_state", None)
         return obj
 
-    return type(name, (_Opaque,), {"_qualname": f"{module}.{name}", "__new__": new})
+    return type(
+        name, (_Opaque,), {"_qualname": f"{module}.{name}", "__new__": new}
+    )
 
 
 def _storage_dtype(storage_type: Any) -> str:
-    name = getattr(storage_type, "__name__", None) or getattr(storage_type, "name", None) or ""
+    name = (
+        getattr(storage_type, "__name__", None)
+        or getattr(storage_type, "name", None)
+        or ""
+    )
 
     if isinstance(storage_type, _DType):
         return storage_type.name
@@ -368,9 +422,12 @@ def _storage_dtype(storage_type: Any) -> str:
     return _STORAGE_DTYPES.get(str(name), str(name) or "unknown")
 
 
-def _rebuild_tensor(storage: Any, _offset: Any = 0, size: Any = (), *rest: Any) -> _Tensor:
-    # _rebuild_tensor_v2(storage, offset, size, stride, requires_grad, hooks[, metadata])
-    # _rebuild_tensor_v3(storage, offset, size, stride, requires_grad, hooks, dtype, metadata)
+def _rebuild_tensor(
+    storage: Any, _offset: Any = 0, size: Any = (), *rest: Any
+) -> _Tensor:
+    # _rebuild_tensor_v2(storage, offset, size, stride, requires_grad, hooks[,
+    # metadata]) _rebuild_tensor_v3(storage, offset, size, stride,
+    # requires_grad, hooks, dtype, metadata)
     dtype = storage.dtype if isinstance(storage, _Storage) else "unknown"
 
     for r in rest:
@@ -385,7 +442,8 @@ def _rebuild_parameter(data: Any, *_: Any) -> Any:
 
 
 def _rebuild_other(*args: Any) -> Any:
-    # Quantized, sparse, nested and wrapper-subclass tensors: keep the first tensor seen
+    # Quantized, sparse, nested and wrapper-subclass tensors: keep the first
+    # tensor seen
     for a in args:
         if isinstance(a, _Tensor):
             return a
@@ -458,7 +516,9 @@ def _unpickle(data: bytes | io.BufferedIOBase) -> Any:
         return _SafeUnpickler(f, encoding="latin-1").load()
     except _MALFORMED as exc:
         reason = f"{type(exc).__name__}: {exc}"[:240]
-        raise InspectError(f"the pickled structure is malformed ({reason})") from None
+        raise InspectError(
+            f"the pickled structure is malformed ({reason})"
+        ) from None
 
 
 def _read_torch(path: Path, out: _Collector) -> None:
@@ -466,16 +526,30 @@ def _read_torch(path: Path, out: _Collector) -> None:
         try:
             zf = zipfile.ZipFile(path)
         except zipfile.BadZipFile:
-            raise InspectError("not a PyTorch file: a broken zip archive") from None
+            raise InspectError(
+                "not a PyTorch file: a broken zip archive"
+            ) from None
 
         with zf:
-            pkl = next((i for i in zf.infolist() if Path(i.filename).name == "data.pkl"), None)
+            pkl = next(
+                (
+                    i
+                    for i in zf.infolist()
+                    if Path(i.filename).name == "data.pkl"
+                ),
+                None,
+            )
 
             if pkl is None:
-                raise InspectError("not a PyTorch checkpoint: the zip has no data.pkl")
+                raise InspectError(
+                    "not a PyTorch checkpoint: the zip has no data.pkl"
+                )
 
             if pkl.file_size > MAX_PICKLE:
-                raise InspectError(f"the pickled structure is too large ({pkl.file_size} bytes)")
+                raise InspectError(
+                    f"the pickled structure is too large ({pkl.file_size} "
+                    "bytes)"
+                )
 
             with zf.open(pkl) as f:
                 data = f.read(MAX_PICKLE + 1)
@@ -491,9 +565,12 @@ def _read_torch(path: Path, out: _Collector) -> None:
         f.seek(0)
 
         if not head or head[0] != 0x80:
-            raise InspectError("not a PyTorch checkpoint: neither a zip archive nor a pickle")
+            raise InspectError(
+                "not a PyTorch checkpoint: neither a zip archive nor a pickle"
+            )
 
-        # Legacy format: magic number, protocol version, system info, then the object
+        # Legacy format: magic number, protocol version, system info, then the
+        # object
         first = _unpickle(f)
 
         if first == 0x1950A86A20F9469CFC6C:
@@ -506,8 +583,10 @@ def _read_torch(path: Path, out: _Collector) -> None:
     _walk(obj, [], out, 0, set())
 
 
-def _walk(obj: Any, path: list[str], out: _Collector, depth: int, seen: set[int]) -> None:
-    """Add the tensors and plain values under `obj`, keyed by their path from the root."""
+def _walk(
+    obj: Any, path: list[str], out: _Collector, depth: int, seen: set[int]
+) -> None:
+    """Add the tensors and values under `obj`, keyed by their path."""
 
     if depth > MAX_DEPTH:
         out.value(path, "…", "nested too deeply")
@@ -535,7 +614,11 @@ def _walk(obj: Any, path: list[str], out: _Collector, depth: int, seen: set[int]
 
     if isinstance(obj, (list, tuple)):
         if not obj:
-            out.value(path, type(obj).__name__, "[]" if isinstance(obj, list) else "()")
+            out.value(
+                path,
+                type(obj).__name__,
+                "[]" if isinstance(obj, list) else "()",
+            )
         elif all(_is_scalar(v) for v in obj) and len(obj) <= 64:
             out.value(path, type(obj).__name__, _short(obj))
         else:
@@ -558,7 +641,11 @@ def _walk(obj: Any, path: list[str], out: _Collector, depth: int, seen: set[int]
         return
 
     if isinstance(obj, (_Storage, _DType)):
-        out.value(path, "torch", getattr(obj, "name", None) or getattr(obj, "dtype", ""))
+        out.value(
+            path,
+            "torch",
+            getattr(obj, "name", None) or getattr(obj, "dtype", ""),
+        )
         return
 
     out.value(path, type(obj).__name__, _short(obj))

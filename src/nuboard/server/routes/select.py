@@ -1,4 +1,4 @@
-"""Routes of the Select page: score the steps of a set of runs, and save picks."""
+"""Routes of the Select page: score the steps of runs, save picks."""
 
 from __future__ import annotations
 
@@ -28,7 +28,8 @@ from ..context import Context
 
 MAX_METRICS = 12
 MAX_FRONT = 500  # shortlist rows sent; the count says how many there are
-MAX_POINTS = 4000  # other rows sent for the scatter plot, a random sample beyond this
+# other rows sent for the scatter plot, a random sample beyond this
+MAX_POINTS = 4000
 
 
 def routes(ctx: Context) -> list[BaseRoute]:
@@ -37,13 +38,17 @@ def routes(ctx: Context) -> list[BaseRoute]:
     store = ctx.store
     project_dir = ctx.project_dir
 
-    def checkpoints(record: dict[str, Any], steps: np.ndarray, times: np.ndarray) -> list[dict]:
-        """Return the artifact versions a run made, each with its step (see `checkpoint_step`)."""
+    def checkpoints(
+        record: dict[str, Any], steps: np.ndarray, times: np.ndarray
+    ) -> list[dict]:
+        """Return the artifact versions a run made, each with its step."""
         home = project_dir(record["project"])
         out = []
 
         for o in record.get("outputs") or []:
-            if not isinstance(o, dict) or not isinstance(o.get("artifact"), str):
+            if not isinstance(o, dict) or not isinstance(
+                o.get("artifact"), str
+            ):
                 continue
 
             pdir = home
@@ -55,7 +60,12 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 continue
 
             manifest = _fs.read_json(
-                pdir / "artifacts" / o["artifact"] / f"v{o.get('version')}" / "manifest.json", {}
+                pdir
+                / "artifacts"
+                / o["artifact"]
+                / f"v{o.get('version')}"
+                / "manifest.json",
+                {},
             )
             step, exact = checkpoint_step(manifest or {}, steps, times)
             out.append(
@@ -71,8 +81,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         return out
 
-    def score(keys: list[str], metrics: list[str], dirs: list[str]) -> dict[str, Any]:
-        """Score every complete step of the runs in `keys` (see the `steps` route)."""
+    def score(
+        keys: list[str], metrics: list[str], dirs: list[str]
+    ) -> dict[str, Any]:
+        """Score every complete step of the runs in `keys`."""
         coverage = dict.fromkeys(metrics, 0)
         unranked: list[dict[str, Any]] = []
         run_idx: list[np.ndarray] = []
@@ -114,7 +126,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
             if not len(steps):
                 continue
 
-            # when each step was logged, for the checkpoints that do not say their step
+            # when each step was logged, for the checkpoints that do not say
+            # their step
             if stamps:
                 s_all = np.concatenate([s for s, _ in stamps])
                 t_all = np.concatenate([t for _, t in stamps])
@@ -125,11 +138,15 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
             ckpts = checkpoints(record, s_all, t_all)
 
-            for c in ckpts:  # the row a checkpoint goes with: its step, else the last one before
+            # the row a checkpoint goes with: its step, else the last one
+            # before
+            for c in ckpts:
                 if c["step"] is None:
                     c["row"] = None
                 elif c["exact"]:
-                    c["row"] = c["step"] if np.any(steps == c["step"]) else None
+                    c["row"] = (
+                        c["step"] if np.any(steps == c["step"]) else None
+                    )
                 else:
                     i = int(np.searchsorted(steps, c["step"], "right")) - 1
                     c["row"] = int(steps[max(i, 0)])
@@ -160,17 +177,23 @@ def routes(ctx: Context) -> list[BaseRoute]:
         on = np.flatnonzero(front)
         # best first by the first metric, so the cut keeps the best of it
         first = values[on, 0] if len(on) else np.empty(0)
-        on = on[np.argsort(first if dirs[0] == "min" else -first, kind="stable")][:MAX_FRONT]
+        on = on[
+            np.argsort(first if dirs[0] == "min" else -first, kind="stable")
+        ][:MAX_FRONT]
         off = np.flatnonzero(~front)
 
         if len(off) > MAX_POINTS:
-            off = np.sort(np.random.default_rng(0).choice(off, MAX_POINTS, replace=False))
+            off = np.sort(
+                np.random.default_rng(0).choice(off, MAX_POINTS, replace=False)
+            )
 
         def rows(sel: np.ndarray) -> dict[str, list]:
             return {
                 "run": idx[sel].tolist(),
                 "step": steps[sel].tolist(),
-                "values": values[sel].T.tolist() if len(sel) else [[] for _ in metrics],
+                "values": values[sel].T.tolist()
+                if len(sel)
+                else [[] for _ in metrics],
             }
 
         return {
@@ -189,19 +212,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def steps_route(request: Request) -> Response:
         """Score the steps of a set of runs on a few scalars.
 
-        Query parameters: `runs` (comma-separated keys), `m` (a scalar, repeated, up to
-        `MAX_METRICS`) and `d` (`min` or `max` for each `m`, in the same order). A run at a step
-        is a row when every scalar was logged at that step with a finite value, on rank 0.
+        Query parameters: `runs` (comma-separated keys), `m` (a scalar,
+        repeated, up to `MAX_METRICS`) and `d` (`min` or `max` for each `m`, in
+        the same order). A run at a step is a row when every scalar was logged
+        at that step with a finite value, on rank 0.
 
-        The response holds `runs` (the runs that have rows, with the artifact versions each made
-        as `checkpoints`: `step` is the step it belongs to and `exact` whether the version said
-        so or it was guessed from when it was made; `row` is the row step it goes with),
-        `coverage` (how many runs log each scalar), `unranked` (runs left out: the scalars they
-        never log as `missing`, or none when the scalars never share a step), `complete` (rows),
-        `front_count` and `front` (the rows no other row beats on every scalar, best first by
-        the first scalar, at most `MAX_FRONT`), and `others` (a sample of the other rows, at
-        most `MAX_POINTS`, with `others_count`). `front` and `others` are columns: `run` (index
-        into `runs`), `step`, and `values` (one list per scalar).
+        The response holds `runs` (the runs that have rows, with the artifact
+        versions each made as `checkpoints`: `step` is the step it belongs to
+        and `exact` whether the version said so or it was guessed from when it
+        was made; `row` is the row step it goes with), `coverage` (how many
+        runs log each scalar), `unranked` (runs left out: the scalars they
+        never log as `missing`, or none when the scalars never share a step),
+        `complete` (rows), `front_count` and `front` (the rows no other row
+        beats on every scalar, best first by the first scalar, at most
+        `MAX_FRONT`), and `others` (a sample of the other rows, at most
+        `MAX_POINTS`, with `others_count`). `front` and `others` are columns:
+        `run` (index into `runs`), `step`, and `values` (one list per scalar).
         """
         qp = request.query_params
         keys = [k for k in qp.get("runs", "").split(",") if k]
@@ -209,10 +235,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
         dirs = qp.getlist("d")
 
         if not metrics or len(metrics) > MAX_METRICS:
-            return PlainTextResponse(f"send 1 to {MAX_METRICS} scalars as m", 400)
+            return PlainTextResponse(
+                f"send 1 to {MAX_METRICS} scalars as m", 400
+            )
 
         if len(dirs) != len(metrics) or any(d not in DIRECTIONS for d in dirs):
-            return PlainTextResponse("send min or max as d for each scalar", 400)
+            return PlainTextResponse(
+                "send min or max as d for each scalar", 400
+            )
 
         if len(set(metrics)) != len(metrics):
             return PlainTextResponse("each scalar can be chosen once", 400)
@@ -220,10 +250,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(await run_in_threadpool(score, keys, metrics, dirs))
 
     def picks_get(request: Request) -> Response:
-        """Return the picks of every project, or of the `project` query parameter.
+        """Return the picks of every project, or of `project`.
 
-        Each pick has the fields saved in `picks.json` plus `project`, and `key`: the run's
-        catalog key, or null when the run is gone.
+        Each pick has the fields saved in `picks.json` plus `project`, and
+        `key`: the run's catalog key, or null when the run is gone.
         """
         want = request.query_params.get("project")
         keys = {(r["project"], r["id"]): r["key"] for r in catalog.runs()}
@@ -237,7 +267,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
             for pick in read_picks(pdir) if pdir is not None else []:
                 out.append(
-                    {**pick, "project": p["name"], "key": keys.get((p["name"], pick["run"]))}
+                    {
+                        **pick,
+                        "project": p["name"],
+                        "key": keys.get((p["name"], pick["run"])),
+                    }
                 )
 
         return JSON({"picks": out})
@@ -245,12 +279,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def picks_save(request: Request) -> Response:
         """Save a pick in its project's `picks.json`, or delete one.
 
-        The JSON body holds `project` and either `pick` (see `selection.save_pick`; with an `id`
-        it replaces that pick) or `delete` (a pick id). Returns the saved pick, or what was
-        deleted.
+        The JSON body holds `project` and either `pick` (see
+        `selection.save_pick`; with an `id` it replaces that pick) or `delete`
+        (a pick id). Returns the saved pick, or what was deleted.
         """
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -269,12 +305,17 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
             if isinstance(body.get("delete"), str):
                 return JSON(
-                    {"deleted": body["delete"], "existed": delete_pick(pdir, body["delete"])}
+                    {
+                        "deleted": body["delete"],
+                        "existed": delete_pick(pdir, body["delete"]),
+                    }
                 )
         except PickError as exc:
             return JSON({"error": str(exc)}, status_code=400)
 
-        return JSON({"error": "send a pick or an id to delete"}, status_code=400)
+        return JSON(
+            {"error": "send a pick or an id to delete"}, status_code=400
+        )
 
     return [
         Route("/api/steps", steps_route),

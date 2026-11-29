@@ -1,8 +1,9 @@
-"""Figures made by NuBoard itself, logged with `Run.add_figure` like a plotting library's.
+"""Figures made by NuBoard, logged with `Run.add_figure`.
 
 Example:
     >>> import nuboard as nb
-    >>> run.add_figure("eval/vad", nb.WaveformFigure(wav, 16000, {"vad": probs}), step=epoch)
+    >>> fig = nb.WaveformFigure(wav, 16000, {"vad": probs})
+    >>> run.add_figure("eval/vad", fig, step=epoch)
 """
 
 from __future__ import annotations
@@ -25,7 +26,8 @@ class WaveformFigure:
         audio: A `(samples,)` or `(channels, samples)` array or tensor, as
             `Run.add_audio` takes it.
         sample_rate: Sample rate in Hz.
-        signals: An array or tensor of `samples` values, or a dict of them by name.
+        signals: An array or tensor of `samples` values, or a dict of them by
+            name.
         range: The values at the bottom and top of the waveform. Defaults to
             the waveform's own axis, -1 to 1 (full scale), so a signal lines up
             with the samples: an envelope traces the waveform and a
@@ -40,7 +42,8 @@ class WaveformFigure:
         caption: Optional caption shown with the figure.
 
     Example:
-        >>> run.add_figure("eval/vad", nb.WaveformFigure(wav, 16000, {"vad": probs}, range=(0, 1)))
+        >>> fig = nb.WaveformFigure(wav, 16000, {"vad": probs}, range=(0, 1))
+        >>> run.add_figure("eval/vad", fig)
     """
 
     audio: Any
@@ -53,7 +56,7 @@ class WaveformFigure:
 
     @classmethod
     def load(cls, path: str | Path) -> WaveformFigure:
-        """Rebuild a figure from a downloaded bundle (the waveform's **Data (.zip)**).
+        """Rebuild a figure from a downloaded bundle (**Data (.zip)**).
 
         Logging the result again with `Run.add_figure` stores an identical
         figure: the same 16-bit audio, signals, range, regions and caption.
@@ -78,7 +81,10 @@ class WaveformFigure:
         audio, rate, signals, meta = read_bundle(path)
         regions = meta.get("regions") or None
         tracks = (
-            {name: [tuple(seg) for seg in segs] for name, segs in regions.items()}
+            {
+                name: [tuple(seg) for seg in segs]
+                for name, segs in regions.items()
+            }
             if regions
             else None
         )

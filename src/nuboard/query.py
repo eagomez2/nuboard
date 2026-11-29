@@ -101,7 +101,8 @@ class Query:
         order_by: Field to sort runs by, or None to keep the input order.
         descending: Whether `order_by` sorts in descending order.
         limit: Maximum number of runs to keep after sorting, or None.
-        fields: Extra field names attached to the query (not set by the parser).
+        fields: Extra field names attached to the query (not set by the
+            parser).
     """
 
     text: str = ""
@@ -134,7 +135,8 @@ class Query:
             runs: Catalog records to process.
 
         Returns:
-            A new list holding the matching runs in query order, cut to `limit`.
+            A new list holding the matching runs in query order, cut to
+            `limit`.
         """
         out = [r for r in runs if self.matches(r)]
 
@@ -142,7 +144,10 @@ class Query:
             key = self.order_by
             present = [r for r in out if _is_set(resolve(r, key))]
             missing = [r for r in out if not _is_set(resolve(r, key))]
-            present.sort(key=lambda r: _sort_key(resolve(r, key)), reverse=self.descending)
+            present.sort(
+                key=lambda r: _sort_key(resolve(r, key)),
+                reverse=self.descending,
+            )
             out = present + missing
 
         if self.limit is not None:
@@ -172,7 +177,7 @@ def _is_set(v: Any) -> bool:
 
 
 def _sort_key(v: Any) -> tuple[int, Any]:
-    """Return a sort key that orders numbers before case-insensitive strings."""
+    """Return a sort key: numbers before case-insensitive strings."""
 
     if isinstance(v, bool):
         return (0, int(v))
@@ -198,7 +203,8 @@ def resolve(run: dict[str, Any], name: str) -> Any:
 
     Returns:
         The field value, or None if the run does not have it. Summary values
-        stored as the strings `"nan"`, `"inf"` or `"-inf"` are returned as floats.
+        stored as the strings `"nan"`, `"inf"` or `"-inf"` are returned as
+        floats.
     """
 
     if name == "alerts":
@@ -240,7 +246,7 @@ def resolve(run: dict[str, Any], name: str) -> Any:
 
 
 def _dig(obj: Any, dotted: str) -> Any:
-    """Follow a dotted key path through nested dicts, returning None if any part is missing."""
+    """Follow a dotted key through nested dicts; None if a part is missing."""
 
     for part in dotted.split("."):
         if isinstance(obj, dict) and part in obj:
@@ -252,7 +258,7 @@ def _dig(obj: Any, dotted: str) -> Any:
 
 
 def _num(v: Any) -> Any:
-    """Convert the strings `"nan"`, `"inf"` and `"-inf"` to floats; return other values as is."""
+    """Convert `"nan"`, `"inf"` and `"-inf"` to floats; keep the rest."""
 
     if isinstance(v, str) and v in ("nan", "inf", "-inf"):
         return float(v)
@@ -291,7 +297,12 @@ def tokenize(text: str) -> list[tuple[str, Any]]:
             tokens.append(("val", re.sub(r"\\(.)", r"\1", raw)))
         elif m.group("num") is not None:
             num = m.group("num")
-            tokens.append(("val", float(num) if any(c in num for c in ".eE") else int(num)))
+            tokens.append(
+                (
+                    "val",
+                    float(num) if any(c in num for c in ".eE") else int(num),
+                )
+            )
         elif m.group("op") is not None:
             tokens.append(("op", m.group("op")))
         else:
@@ -310,7 +321,7 @@ class _Parser:
         self.i = 0
 
     def peek(self, kind: str | None = None, value: Any = None) -> bool:
-        """Return whether the next token matches `kind` and `value` (None matches anything)."""
+        """Return whether the next token matches `kind` and `value`."""
 
         if self.i >= len(self.t):
             return False
@@ -319,7 +330,7 @@ class _Parser:
         return (kind is None or k == kind) and (value is None or v == value)
 
     def take(self, kind: str | None = None, value: Any = None) -> Any:
-        """Consume the next token and return its value; raise `QueryError` on a mismatch."""
+        """Consume the next token and return its value, or `QueryError`."""
 
         if not self.peek(kind, value):
             got = self.t[self.i][1] if self.i < len(self.t) else "end of query"
@@ -336,7 +347,8 @@ class _Parser:
 
         nxt = self.t[self.i + 1] if self.i + 1 < len(self.t) else None
 
-        if self.peek("kw", "group") and nxt != ("kw", "by"):  # the `group` field itself
+        # the `group` field itself
+        if self.peek("kw", "group") and nxt != ("kw", "by"):
             self.take()
             return "group"
 
@@ -349,7 +361,9 @@ class _Parser:
         if self.peek("kw", "where"):
             self.take()
             q.where = self.expr()
-        elif self.i < len(self.t) and (not self.peek("kw") or self.peek("kw", "not")):
+        elif self.i < len(self.t) and (
+            not self.peek("kw") or self.peek("kw", "not")
+        ):
             # a condition, including one that starts with `not`
             q.where = self.expr()
 
@@ -363,7 +377,10 @@ class _Parser:
                 name = str(self.take()).lower()
 
                 if name not in AGGS:
-                    raise QueryError(f"unknown aggregation {name!r}; use mean±std, min-max, median")
+                    raise QueryError(
+                        f"unknown aggregation {name!r}; use mean±std, "
+                        "min-max, median"
+                    )
 
                 q.agg = AGGS[name]
             elif self.peek("kw", "order"):
@@ -405,7 +422,7 @@ class _Parser:
         return node
 
     def unary(self) -> Any:
-        """Parse a `not` expression, a parenthesized expression or a condition."""
+        """Parse a `not` expression, a parenthesized one or a condition."""
 
         if self.peek("kw", "not"):
             self.take()
@@ -420,7 +437,7 @@ class _Parser:
         return self.cond()
 
     def cond(self) -> Any:
-        """Parse one condition such as `lr < 1e-3`, `tags has x` or `status in (a, b)`."""
+        """Parse a condition such as `lr < 1e-3` or `status in (a, b)`."""
         name = self.field()
 
         if self.peek("kw", "has"):
@@ -456,7 +473,7 @@ class _Parser:
         return ("cmp", op, name, self.value())
 
     def cond_in(self, name: str) -> Any:
-        """Parse the parenthesized value list of an `in` condition on `name`."""
+        """Parse the parenthesized value list of an `in` on `name`."""
         self.take("op", "(")
         values = [self.value()]
 
@@ -468,16 +485,19 @@ class _Parser:
         return ("in", name, values)
 
     def value(self) -> Any:
-        """Parse a value; the bare words true, false, null and none become Python constants."""
+        """Parse a value; true, false, null and none become constants."""
 
         if self.peek("val"):
             return self.take()
 
         if self.peek("word"):
             word = self.take()
-            return {"true": True, "false": False, "null": None, "none": None}.get(
-                word.lower(), word
-            )
+            return {
+                "true": True,
+                "false": False,
+                "null": None,
+                "none": None,
+            }.get(word.lower(), word)
 
         raise QueryError("expected a value")
 
@@ -506,13 +526,19 @@ def parse(text: str | None) -> Query:
 
 
 def _eq(a: Any, b: Any) -> bool:
-    """Compare a run value with a query value loosely (case-insensitive, numbers vs strings)."""
+    """Compare a run value and a query value loosely (case, numbers)."""
 
     if isinstance(a, bool) or isinstance(b, bool):
-        return bool(a) == bool(b) if isinstance(b, bool) else str(a).lower() == str(b).lower()
+        return (
+            bool(a) == bool(b)
+            if isinstance(b, bool)
+            else str(a).lower() == str(b).lower()
+        )
 
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
-        return a == b or (math.isnan(a) and isinstance(b, float) and math.isnan(b))
+        return a == b or (
+            math.isnan(a) and isinstance(b, float) and math.isnan(b)
+        )
 
     if isinstance(a, (int, float)) and isinstance(b, str):
         try:
@@ -565,7 +591,10 @@ def _eval(node: Any, run: dict[str, Any]) -> bool:
 
     if op in ("~", "!~"):
         try:
-            hit = v is not None and re.search(str(value), str(v), re.IGNORECASE) is not None
+            hit = (
+                v is not None
+                and re.search(str(value), str(v), re.IGNORECASE) is not None
+            )
         except re.error:
             hit = v is not None and str(value).lower() in str(v).lower()
 
@@ -584,7 +613,7 @@ def _eval(node: Any, run: dict[str, Any]) -> bool:
 
 
 def _order(op: str, a: Any, b: Any) -> bool:
-    """Apply the ordering comparison `op` (`<`, `<=`, `>` or `>=`) to `a` and `b`."""
+    """Apply the ordering comparison `op` (`<`, `<=`, ...) to `a`, `b`."""
 
     if op == "<":
         return a < b
@@ -599,7 +628,15 @@ def _order(op: str, a: Any, b: Any) -> bool:
 
 
 # Fields of the query bar's suggestions with the values a run can hold.
-_VOCAB_TOP = ("status", "project", "tags", "host", "group", "collections", "name")
+_VOCAB_TOP = (
+    "status",
+    "project",
+    "tags",
+    "host",
+    "group",
+    "collections",
+    "name",
+)
 _VOCAB_BOOL = ("starred", "archived", "reviewed")
 _VOCAB_PLAIN = (
     "created",
@@ -616,7 +653,7 @@ _VOCAB_PLAIN = (
 def vocabulary(
     runs: list[dict[str, Any]], max_values: int = 20, max_keys: int = 2000
 ) -> list[dict[str, Any]]:
-    """Return the fields a query over `runs` can use, with their most common values.
+    """Return the fields a query over `runs` can use, with top values.
 
     This feeds the viewer's query bar suggestions. Each entry has `name` (as
     written in a query), `kind` (`run`, `config`, `field` or `metric`), `runs`
@@ -640,7 +677,11 @@ def vocabulary(
     def add(kind: str, name: str, value: Any) -> None:
         slot = (kind, name)
         present[slot] = present.get(slot, 0) + 1
-        vals = value if isinstance(value, (list, tuple)) and kind != "config" else [value]
+        vals = (
+            value
+            if isinstance(value, (list, tuple)) and kind != "config"
+            else [value]
+        )
 
         for v in vals:
             if isinstance(v, (dict, list, tuple)) or v is None:
@@ -661,7 +702,8 @@ def vocabulary(
 
             if tagged in seen:
                 seen[tagged] += 1
-            elif len(seen) < track:  # a key of floats (a seed, a random lr) stops growing here
+            # a key of floats (a seed, a random lr) stops growing here
+            elif len(seen) < track:
                 seen[tagged] = 1
 
     def leaves(obj: Any, prefix: str) -> Any:
@@ -690,13 +732,21 @@ def vocabulary(
             add("field", f"fields.{name}", value)
 
         for metric in r.get("summary") or {}:
-            present[("metric", metric)] = present.get(("metric", metric), 0) + 1
+            present[("metric", metric)] = (
+                present.get(("metric", metric), 0) + 1
+            )
 
     order = {"run": 0, "config": 1, "field": 2, "metric": 3}
-    top_rank = {n: i for i, n in enumerate((*_VOCAB_TOP, *_VOCAB_BOOL, *_VOCAB_PLAIN))}
+    top_rank = {
+        n: i for i, n in enumerate((*_VOCAB_TOP, *_VOCAB_BOOL, *_VOCAB_PLAIN))
+    }
     slots = sorted(
         present,
-        key=lambda s: (order[s[0]], top_rank.get(s[1], 0) if s[0] == "run" else 0, s[1]),
+        key=lambda s: (
+            order[s[0]],
+            top_rank.get(s[1], 0) if s[0] == "run" else 0,
+            s[1],
+        ),
     )
     taken: dict[str, int] = {}
     out: list[dict[str, Any]] = []
@@ -708,8 +758,17 @@ def vocabulary(
             continue
 
         seen = counts.get((kind, name), {})
-        ranked = sorted(seen, key=lambda t: (-seen[t], _sort_key(t[1])))[:max_values]
+        ranked = sorted(seen, key=lambda t: (-seen[t], _sort_key(t[1])))[
+            :max_values
+        ]
         values = [v for _, v in ranked]
-        out.append({"name": name, "kind": kind, "runs": present[(kind, name)], "values": values})
+        out.append(
+            {
+                "name": name,
+                "kind": kind,
+                "runs": present[(kind, name)],
+                "values": values,
+            }
+        )
 
     return out

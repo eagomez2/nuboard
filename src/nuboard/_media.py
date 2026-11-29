@@ -1,4 +1,4 @@
-"""Conversion of images, audio, video, figures, point clouds, PR curves and HTML into pack bytes.
+"""Conversion of media, figures, PR curves and HTML into pack bytes.
 
 Standard library only: image arrays are PNG-encoded with `zlib`, video arrays
 as animated PNG the same way (rows filtered with NumPy, which arrays imply),
@@ -25,7 +25,12 @@ from typing import Any
 
 def _png_chunk(tag: bytes, data: bytes) -> bytes:
     """Build one PNG chunk: length, tag, data and CRC32."""
-    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    return (
+        struct.pack(">I", len(data))
+        + tag
+        + data
+        + struct.pack(">I", zlib.crc32(tag + data))
+    )
 
 
 def encode_png(pixels: bytes, width: int, height: int, channels: int) -> bytes:
@@ -45,7 +50,9 @@ def encode_png(pixels: bytes, width: int, height: int, channels: int) -> bytes:
     """
     color_type = {1: 0, 2: 4, 3: 2, 4: 6}[channels]
     stride = width * channels
-    raw = b"".join(b"\x00" + pixels[y * stride : (y + 1) * stride] for y in range(height))
+    raw = b"".join(
+        b"\x00" + pixels[y * stride : (y + 1) * stride] for y in range(height)
+    )
     ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -88,7 +95,9 @@ def array_to_png(arr: Any) -> bytes:
     elif len(shape) == 3:
         h, w, c = shape
     else:
-        raise ValueError(f"cannot interpret array of shape {shape} as an image")
+        raise ValueError(
+            f"cannot interpret array of shape {shape} as an image"
+        )
 
     if arr.dtype.kind == "f":
         arr = (arr.clip(0, 1) * 255 + 0.5).astype("uint8")
@@ -179,28 +188,40 @@ def figure_bytes(fig: Any) -> tuple[bytes, str]:
         return fig.to_json().encode("utf-8"), "application/vnd.plotly.v1+json"
 
     if module == "altair":
-        return json.dumps(fig.to_dict()).encode("utf-8"), "application/vnd.vegalite+json"
+        return json.dumps(fig.to_dict()).encode(
+            "utf-8"
+        ), "application/vnd.vegalite+json"
 
     if module == "bokeh":
         from bokeh.embed import json_item  # type: ignore[import-not-found]
 
-        return json.dumps(json_item(fig)).encode("utf-8"), "application/vnd.bokeh+json"
+        return json.dumps(json_item(fig)).encode(
+            "utf-8"
+        ), "application/vnd.bokeh+json"
 
     if hasattr(fig, "savefig"):  # matplotlib Figure (or pyplot module)
         buf = io.BytesIO()
         fig.savefig(buf, format="svg", bbox_inches="tight")
         return buf.getvalue(), "image/svg+xml"
 
-    if isinstance(fig, dict) and "$schema" in fig and "vega" in str(fig["$schema"]):
+    if (
+        isinstance(fig, dict)
+        and "$schema" in fig
+        and "vega" in str(fig["$schema"])
+    ):
         return json.dumps(fig).encode("utf-8"), "application/vnd.vegalite+json"
 
-    if isinstance(fig, dict) and isinstance(fig.get("data"), list):  # Plotly figure dict
-        return json.dumps(fig).encode("utf-8"), "application/vnd.plotly.v1+json"
+    # Plotly figure dict
+    if isinstance(fig, dict) and isinstance(fig.get("data"), list):
+        return json.dumps(fig).encode(
+            "utf-8"
+        ), "application/vnd.plotly.v1+json"
 
     raise TypeError(f"unsupported figure type {type(fig).__name__}")
 
 
-# -- video ------------------------------------------------------------------------
+# -- video
+# ------------------------------------------------------------------------
 _VIDEO_EXT = {
     ".mp4": "video/mp4",
     ".m4v": "video/mp4",
@@ -214,7 +235,7 @@ _VIDEO_EXT = {
 
 
 def _sniff_video(data: bytes) -> str | None:
-    """Guess a video MIME type from the first bytes of `data`, or return None."""
+    """Guess a video MIME type from the first bytes of `data`, or None."""
 
     if data[4:8] == b"ftyp":
         return "video/quicktime" if data[8:12] == b"qt  " else "video/mp4"
@@ -248,7 +269,8 @@ def video_frames(arr: Any) -> Any:
     Raises:
         ValueError: If the array is not 3-D to 5-D, or C is not 1, 3 or 4.
     """
-    import numpy as np  # video arrays only come from code that already has NumPy
+    # video arrays only come from code that already has NumPy
+    import numpy as np
 
     if hasattr(arr, "detach"):  # torch tensor
         arr = (
@@ -266,12 +288,16 @@ def video_frames(arr: Any) -> Any:
         pad = np.zeros((rows * cols - n, t, c, h, w), a.dtype)
         a = np.concatenate([a, pad]).reshape(rows, cols, t, c, h, w)
         a = a.transpose(2, 0, 4, 1, 5, 3).reshape(t, rows * h, cols * w, c)
-    elif a.ndim == 4 and a.shape[1] in (1, 3, 4) and a.shape[3] not in (1, 3, 4):
+    elif (
+        a.ndim == 4 and a.shape[1] in (1, 3, 4) and a.shape[3] not in (1, 3, 4)
+    ):
         a = a.transpose(0, 2, 3, 1)  # (T, C, H, W) -> (T, H, W, C)
     elif a.ndim == 3:
         a = a[..., None]
     elif a.ndim != 4:
-        raise ValueError(f"cannot interpret array of shape {a.shape} as a video")
+        raise ValueError(
+            f"cannot interpret array of shape {a.shape} as a video"
+        )
 
     if a.shape[3] not in (1, 3, 4):
         raise ValueError(f"{a.shape[3]} channels; a video takes 1, 3 or 4")
@@ -304,7 +330,9 @@ def encode_apng(frames: Any, fps: float) -> bytes:
     den = max(1, min(65535, round(fps * 100)))
     out = [
         b"\x89PNG\r\n\x1a\n",
-        _png_chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)),
+        _png_chunk(
+            b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color_type, 0, 0, 0)
+        ),
         _png_chunk(b"acTL", struct.pack(">II", t, 0)),
     ]
     seq = 0
@@ -312,8 +340,11 @@ def encode_apng(frames: Any, fps: float) -> bytes:
     for i, frame in enumerate(frames):
         rows = frame.reshape(h, w * c)
         up = rows.copy()
-        up[1:] = rows[1:] - rows[:-1]  # uint8 wraps around, as the filter wants
-        raw = np.concatenate([np.full((h, 1), 2, np.uint8), up], axis=1).tobytes()
+        # uint8 wraps around, as the filter wants
+        up[1:] = rows[1:] - rows[:-1]
+        raw = np.concatenate(
+            [np.full((h, 1), 2, np.uint8), up], axis=1
+        ).tobytes()
         data = zlib.compress(raw, 6)
         fctl = struct.pack(">IIIIIHHBB", seq, w, h, 0, 0, 100, den, 0, 0)
         out.append(_png_chunk(b"fcTL", fctl))
@@ -329,7 +360,9 @@ def encode_apng(frames: Any, fps: float) -> bytes:
     return b"".join(out)
 
 
-def video_bytes(video: Any, fps: float = 4) -> tuple[bytes, str, dict[str, Any]]:
+def video_bytes(
+    video: Any, fps: float = 4
+) -> tuple[bytes, str, dict[str, Any]]:
     """Convert a video to bytes, its MIME type and playback info.
 
     Files and bytes are stored as they are, with the format recognized from
@@ -357,7 +390,9 @@ def video_bytes(video: Any, fps: float = 4) -> tuple[bytes, str, dict[str, Any]]
         with open(path, "rb") as f:
             data = f.read()
 
-        mime = _sniff_video(data) or _VIDEO_EXT.get(os.path.splitext(path)[1].lower())
+        mime = _sniff_video(data) or _VIDEO_EXT.get(
+            os.path.splitext(path)[1].lower()
+        )
 
         if mime is None:
             raise ValueError(f"unrecognized video file {path!r}")
@@ -369,7 +404,9 @@ def video_bytes(video: Any, fps: float = 4) -> tuple[bytes, str, dict[str, Any]]
         mime = _sniff_video(data)
 
         if mime is None:
-            raise ValueError("unrecognized video bytes; pass a file path or an array")
+            raise ValueError(
+                "unrecognized video bytes; pass a file path or an array"
+            )
 
         return data, mime, {}
 
@@ -388,7 +425,8 @@ def video_bytes(video: Any, fps: float = 4) -> tuple[bytes, str, dict[str, Any]]
     raise TypeError(f"unsupported video type {type(video).__name__}")
 
 
-# -- audio ------------------------------------------------------------------------
+# -- audio
+# ------------------------------------------------------------------------
 
 _AUDIO_EXT = {
     ".wav": "audio/wav",
@@ -439,10 +477,17 @@ def array_to_wav(arr: Any, sample_rate: int) -> tuple[bytes, dict[str, Any]]:
         raise ValueError(f"cannot interpret array of shape {a.shape} as audio")
 
     if a.shape[1] > 16:
-        raise ValueError(f"{a.shape[1]} channels; expected (samples,) or (channels, samples)")
+        raise ValueError(
+            f"{a.shape[1]} channels; expected (samples,) or (channels, "
+            "samples)"
+        )
 
     if a.dtype.kind == "f":
-        pcm = (np.clip(np.nan_to_num(a), -1.0, 1.0) * 32767.0).round().astype("<i2")
+        pcm = (
+            (np.clip(np.nan_to_num(a), -1.0, 1.0) * 32767.0)
+            .round()
+            .astype("<i2")
+        )
     elif a.dtype.itemsize >= 4:
         pcm = (a >> (8 * a.dtype.itemsize - 16)).astype("<i2")
     else:
@@ -464,7 +509,9 @@ def array_to_wav(arr: Any, sample_rate: int) -> tuple[bytes, dict[str, Any]]:
     return buf.getvalue(), info
 
 
-def audio_bytes(audio: Any, sample_rate: int | None) -> tuple[bytes, str, dict[str, Any]]:
+def audio_bytes(
+    audio: Any, sample_rate: int | None
+) -> tuple[bytes, str, dict[str, Any]]:
     """Convert audio to bytes, its MIME type and playback info.
 
     Files and bytes are stored as they are, with the format recognized from
@@ -492,7 +539,9 @@ def audio_bytes(audio: Any, sample_rate: int | None) -> tuple[bytes, str, dict[s
         with open(path, "rb") as f:
             data = f.read()
 
-        mime = _sniff_audio(data) or _AUDIO_EXT.get(os.path.splitext(path)[1].lower())
+        mime = _sniff_audio(data) or _AUDIO_EXT.get(
+            os.path.splitext(path)[1].lower()
+        )
 
         if mime is None:
             raise ValueError(f"unrecognized audio file {path!r}")
@@ -504,7 +553,9 @@ def audio_bytes(audio: Any, sample_rate: int | None) -> tuple[bytes, str, dict[s
         mime = _sniff_audio(data)
 
         if mime is None:
-            raise ValueError("unrecognized audio bytes; pass a file path or an array")
+            raise ValueError(
+                "unrecognized audio bytes; pass a file path or an array"
+            )
 
         return data, mime, _wav_info(data) if mime == "audio/wav" else {}
 
@@ -527,7 +578,8 @@ def waveform_signals(audio: Any, signals: Any) -> tuple[Any, dict[str, Any]]:
 
     Args:
         audio: A `(samples,)` or `(channels, samples)` array or tensor.
-        signals: An array or tensor of `samples` values, or a dict of them by name.
+        signals: An array or tensor of `samples` values, or a dict of them by
+            name.
 
     Returns:
         The audio as a NumPy array of its own and the signals as float32
@@ -542,7 +594,11 @@ def waveform_signals(audio: Any, signals: Any) -> tuple[Any, dict[str, Any]]:
 
     def array(x: Any) -> Any:
         if hasattr(x, "detach"):  # torch tensor
-            x = x.detach().cpu().float() if str(x.dtype) == "torch.bfloat16" else x.detach().cpu()
+            x = (
+                x.detach().cpu().float()
+                if str(x.dtype) == "torch.bfloat16"
+                else x.detach().cpu()
+            )
             x = x.numpy()
 
         return np.array(x)  # a copy: the caller may reuse its buffer
@@ -565,7 +621,8 @@ def waveform_signals(audio: Any, signals: Any) -> tuple[Any, dict[str, Any]]:
 
         if v.ndim != 1 or v.shape[0] != samples:
             raise ValueError(
-                f"signal {name!r} has shape {v.shape}; expected ({samples},), one value per sample"
+                f"signal {name!r} has shape {v.shape}; expected "
+                f"({samples},), one value per sample"
             )
 
         out[str(name)] = v
@@ -574,7 +631,7 @@ def waveform_signals(audio: Any, signals: Any) -> tuple[Any, dict[str, Any]]:
 
 
 def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
-    """Check a waveform's region tracks and convert each to `[start, end, label]` segments.
+    """Check a waveform's region tracks as `[start, end, label]` lists.
 
     Args:
         regions: A dict of tracks by name. A track is a sequence of
@@ -596,7 +653,10 @@ def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
     """
 
     if not isinstance(regions, dict):
-        raise TypeError(f"regions must be a dict of tracks by name, not {type(regions).__name__}")
+        raise TypeError(
+            "regions must be a dict of tracks by name, not "
+            f"{type(regions).__name__}"
+        )
 
     out: dict[str, list[list[Any]]] = {}
 
@@ -609,25 +669,38 @@ def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
         )
 
         if frames:
-            classes, names, frame = track[0], [str(n) for n in track[1]], float(track[2])
+            classes, names, frame = (
+                track[0],
+                [str(n) for n in track[1]],
+                float(track[2]),
+            )
 
             if not frame > 0:
-                raise ValueError(f"track {name!r}: the frame length must be positive, not {frame}")
+                raise ValueError(
+                    f"track {name!r}: the frame length must be positive, not "
+                    f"{frame}"
+                )
 
             if hasattr(classes, "detach"):  # torch tensor
                 classes = classes.detach().cpu().numpy()
 
             segments: list[list[Any]] = []
             multi = getattr(classes, "ndim", None) == 2 or (
-                not hasattr(classes, "ndim") and len(classes) and hasattr(classes[0], "__len__")
+                not hasattr(classes, "ndim")
+                and len(classes)
+                and hasattr(classes[0], "__len__")
             )
 
             if multi:
-                # several classes can be on at once: each class's runs of frames, in time order
+                # several classes can be on at once: each class's runs of
+                # frames, in time order
                 rows = [list(r) for r in classes]
 
                 if any(len(r) != len(names) for r in rows):
-                    raise ValueError(f"track {name!r}: each multi-hot row needs one value per name")
+                    raise ValueError(
+                        f"track {name!r}: each multi-hot row needs one value "
+                        "per name"
+                    )
 
                 for c, label in enumerate(names):
                     start = None
@@ -636,7 +709,13 @@ def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
                         if row[c] and start is None:
                             start = i
                         elif not row[c] and start is not None:
-                            segments.append([round(start * frame, 6), round(i * frame, 6), label])
+                            segments.append(
+                                [
+                                    round(start * frame, 6),
+                                    round(i * frame, 6),
+                                    label,
+                                ]
+                            )
                             start = None
 
                 out[str(name)] = sorted(segments, key=lambda g: (g[0], g[1]))
@@ -646,12 +725,21 @@ def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
                 k = int(raw)
 
                 if not 0 <= k < len(names):
-                    raise ValueError(f"track {name!r}: class id {k} has no name in {names}")
+                    raise ValueError(
+                        f"track {name!r}: class id {k} has no name in {names}"
+                    )
 
-                if segments and segments[-1][2] == names[k]:  # frames are contiguous
+                # frames are contiguous
+                if segments and segments[-1][2] == names[k]:
                     segments[-1][1] = round((i + 1) * frame, 6)
                 else:
-                    segments.append([round(i * frame, 6), round((i + 1) * frame, 6), names[k]])
+                    segments.append(
+                        [
+                            round(i * frame, 6),
+                            round((i + 1) * frame, 6),
+                            names[k],
+                        ]
+                    )
         else:
             segments = []
 
@@ -659,7 +747,10 @@ def waveform_regions(regions: Any) -> dict[str, list[list[Any]]]:
                 start, end, label = float(seg[0]), float(seg[1]), str(seg[2])
 
                 if not end >= start:
-                    raise ValueError(f"track {name!r}: segment {tuple(seg)} ends before it starts")
+                    raise ValueError(
+                        f"track {name!r}: segment {tuple(seg)} ends before "
+                        "it starts"
+                    )
 
                 segments.append([round(start, 6), round(end, 6), label])
 
@@ -706,7 +797,7 @@ def waveform_bytes(
 
 
 def _sniff_audio(data: bytes) -> str | None:
-    """Guess an audio MIME type from the first bytes of `data`, or return None."""
+    """Guess an audio MIME type from the first bytes of `data`, or None."""
 
     if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
         return "audio/wav"
@@ -717,7 +808,9 @@ def _sniff_audio(data: bytes) -> str | None:
     if data[:4] == b"OggS":
         return "audio/ogg"
 
-    if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+    if data[:3] == b"ID3" or (
+        len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0
+    ):
         return "audio/mpeg"
 
     if data[4:8] == b"ftyp":
@@ -730,7 +823,7 @@ def _sniff_audio(data: bytes) -> str | None:
 
 
 def _wav_info(data: bytes) -> dict[str, Any]:
-    """Read sample rate, channels and duration from WAV bytes; empty if unreadable."""
+    """Read rate, channels and duration from WAV bytes; empty if bad."""
 
     try:
         with wave.open(io.BytesIO(data)) as w:
@@ -740,7 +833,8 @@ def _wav_info(data: bytes) -> dict[str, Any]:
                 "channels": w.getnchannels(),
                 "duration": round(frames / rate, 6) if rate else None,
             }
-    except (wave.Error, EOFError):  # e.g. float WAV, which `wave` does not read
+    # e.g. float WAV, which `wave` does not read
+    except (wave.Error, EOFError):
         return {}
 
 
@@ -748,7 +842,9 @@ def _wav_info(data: bytes) -> dict[str, Any]:
 POINTS_MIME = "application/x-nuboard-points"
 
 
-def _flat(values: Any, kind: str, width: int, name: str) -> tuple[array.array, int]:
+def _flat(
+    values: Any, kind: str, width: int, name: str
+) -> tuple[array.array, int]:
     """Return an N x `width` array or nested sequence as a flat `array` and N.
 
     Args:
@@ -771,7 +867,9 @@ def _flat(values: Any, kind: str, width: int, name: str) -> tuple[array.array, i
         shape = tuple(values.shape)
 
         if len(shape) != 2 or shape[1] != width:
-            raise ValueError(f"{name} must have shape (N, {width}), not {shape}")
+            raise ValueError(
+                f"{name} must have shape (N, {width}), not {shape}"
+            )
 
         dtype = "<f4" if kind == "f" else "uint8"
         out = array.array(kind, values.astype(dtype).tobytes(order="C"))
@@ -789,8 +887,10 @@ def _flat(values: Any, kind: str, width: int, name: str) -> tuple[array.array, i
     return array.array(kind, [v for r in rows for v in r]), len(rows)
 
 
-def points_bytes(points: Any, colors: Any = None) -> tuple[bytes, str, dict[str, Any]]:
-    """Pack a point cloud as little-endian float32 positions and optional RGB bytes.
+def points_bytes(
+    points: Any, colors: Any = None
+) -> tuple[bytes, str, dict[str, Any]]:
+    """Pack a point cloud as float32 positions and optional RGB bytes.
 
     Args:
         points: An (N, 3) array, tensor or sequence of x, y, z positions.
@@ -816,13 +916,18 @@ def points_bytes(points: Any, colors: Any = None) -> tuple[bytes, str, dict[str,
         if hasattr(colors, "detach"):
             colors = colors.detach().cpu().numpy()
 
-        floats = getattr(getattr(colors, "dtype", None), "kind", "") == "f" or (
-            not hasattr(colors, "dtype") and any(isinstance(v, float) for r in colors for v in r)
+        floats = getattr(
+            getattr(colors, "dtype", None), "kind", ""
+        ) == "f" or (
+            not hasattr(colors, "dtype")
+            and any(isinstance(v, float) for r in colors for v in r)
         )
 
         if floats:
             scaled, m = _flat(colors, "f", 3, "colors")
-            rgb = array.array("B", [min(255, max(0, round(v * 255))) for v in scaled])
+            rgb = array.array(
+                "B", [min(255, max(0, round(v * 255))) for v in scaled]
+            )
         else:
             rgb, m = _flat(colors, "B", 3, "colors")
 
@@ -834,7 +939,7 @@ def points_bytes(points: Any, colors: Any = None) -> tuple[bytes, str, dict[str,
     return data, POINTS_MIME, {"points": n, "colors": colors is not None}
 
 
-#: MIME type of precision-recall curves in the media pack (see `pr_curve_bytes`)
+#: MIME type of precision-recall curves in the media pack (`pr_curve_bytes`)
 PR_MIME = "application/x-nuboard-pr+json"
 
 
@@ -850,7 +955,9 @@ def _values(x: Any) -> list[Any]:
     return list(x)
 
 
-def pr_curve_json(counts: dict[str, list[float]]) -> tuple[bytes, str, dict[str, Any]]:
+def pr_curve_json(
+    counts: dict[str, list[float]],
+) -> tuple[bytes, str, dict[str, Any]]:
     """Encode precision-recall counts per threshold as the stored JSON.
 
     Args:
@@ -866,7 +973,9 @@ def pr_curve_json(counts: dict[str, list[float]]) -> tuple[bytes, str, dict[str,
         ValueError: If the lists have different lengths or fewer than 2 values.
     """
 
-    tp, fp, tn, fn = (list(map(float, counts[k])) for k in ("tp", "fp", "tn", "fn"))
+    tp, fp, tn, fn = (
+        list(map(float, counts[k])) for k in ("tp", "fp", "tn", "fn")
+    )
     n = len(tp)
 
     if n < 2 or any(len(v) != n for v in (fp, tn, fn)):
@@ -888,13 +997,20 @@ def pr_curve_json(counts: dict[str, list[float]]) -> tuple[bytes, str, dict[str,
         "recall": [round(float(v), 6) for v in recall],
     }
     meta = {"thresholds": n, "positives": tp[0] + fn[0]}
-    return json.dumps(data, separators=(",", ":")).encode("utf-8"), PR_MIME, meta
+    return (
+        json.dumps(data, separators=(",", ":")).encode("utf-8"),
+        PR_MIME,
+        meta,
+    )
 
 
 def pr_curve_bytes(
-    labels: Any, predictions: Any, num_thresholds: int = 201, weights: Any = None
+    labels: Any,
+    predictions: Any,
+    num_thresholds: int = 201,
+    weights: Any = None,
 ) -> tuple[bytes, str, dict[str, Any]]:
-    """Count true and false positives at evenly spaced thresholds, as TensorBoard does.
+    """Count true and false positives at even thresholds, as TensorBoard.
 
     A prediction counts as positive at threshold `t` when it is at least `t`;
     predictions are clipped to [0, 1] and bucketed, so the cost is one pass
@@ -918,7 +1034,9 @@ def pr_curve_bytes(
     w = _values(weights) if weights is not None else None
 
     if not y or len(y) != len(p) or (w is not None and len(w) != len(y)):
-        raise ValueError("labels, predictions and weights need the same, non-zero length")
+        raise ValueError(
+            "labels, predictions and weights need the same, non-zero length"
+        )
 
     if num_thresholds < 2:
         raise ValueError("num_thresholds must be at least 2")
@@ -955,7 +1073,7 @@ HISTOGRAM_MIME = "application/x-nuboard-histogram+json"
 
 
 def _number(v: float | None) -> float | None:
-    """Return `v` rounded for JSON, or None when it is missing or not finite."""
+    """Return `v` rounded for JSON, or None when missing or not finite."""
     return None if v is None or not math.isfinite(v) else float(f"{v:.7g}")
 
 
@@ -985,7 +1103,9 @@ def histogram_json(
     """
 
     if not counts or len(edges) != len(counts) + 1:
-        raise ValueError("a histogram needs at least one bin and one more edge than bins")
+        raise ValueError(
+            "a histogram needs at least one bin and one more edge than bins"
+        )
 
     data: dict[str, Any] = {
         "edges": [_number(float(e)) for e in edges],
@@ -1006,11 +1126,15 @@ def histogram_json(
         data["nonfinite"] = nonfinite
 
     meta = {"bins": len(counts), "count": total}
-    return json.dumps(data, separators=(",", ":")).encode("utf-8"), HISTOGRAM_MIME, meta
+    return (
+        json.dumps(data, separators=(",", ":")).encode("utf-8"),
+        HISTOGRAM_MIME,
+        meta,
+    )
 
 
 def _edges(lo: float, hi: float, bins: int) -> list[float]:
-    """Return `bins + 1` evenly spaced edges from `lo` to `hi` (widened when equal)."""
+    """Return `bins + 1` even edges from `lo` to `hi` (widened if equal)."""
 
     if bins < 1:
         raise ValueError("bins must be at least 1")
@@ -1022,9 +1146,11 @@ def _edges(lo: float, hi: float, bins: int) -> list[float]:
 
 
 def _bin_edges(
-    bins: int | Any, span: tuple[float, float] | None, stats: dict[str, float | None]
+    bins: int | Any,
+    span: tuple[float, float] | None,
+    stats: dict[str, float | None],
 ) -> list[float]:
-    """Return the edges for `bins` (a count or edges) over `span` or the values' range."""
+    """Return the edges for `bins` (count or edges) over `span` or data."""
 
     if isinstance(bins, int):
         lo, hi = span or (stats.get("min") or 0.0, stats.get("max") or 0.0)
@@ -1039,9 +1165,12 @@ def _bin_edges(
 
 
 def histogram_bytes(
-    values: Any, bins: int | Any = 50, range: tuple[float, float] | None = None, weights: Any = None
+    values: Any,
+    bins: int | Any = 50,
+    range: tuple[float, float] | None = None,
+    weights: Any = None,
 ) -> tuple[bytes, str, dict[str, Any]]:
-    """Bin values into a histogram, with their min, max, mean and standard deviation.
+    """Bin values into a histogram, with min, max, mean and std.
 
     NumPy arrays and tensors are binned with NumPy; other sequences in pure
     Python. NaN and infinite values are counted but not binned, and finite
@@ -1071,7 +1200,11 @@ def histogram_bytes(
         import numpy as np
 
         x = np.asarray(values, dtype=np.float64).ravel()
-        w = None if weights is None else np.asarray(weights, dtype=np.float64).ravel()
+        w = (
+            None
+            if weights is None
+            else np.asarray(weights, dtype=np.float64).ravel()
+        )
 
         if w is not None and w.shape != x.shape:
             raise ValueError("weights needs one value per value")
@@ -1083,8 +1216,16 @@ def histogram_bytes(
         stats: dict[str, float | None] = {}
 
         if x.size:
-            mean = float(np.average(x, weights=w)) if w is None or w.sum() else None
-            var = float(np.average((x - mean) ** 2, weights=w)) if mean is not None else None
+            mean = (
+                float(np.average(x, weights=w))
+                if w is None or w.sum()
+                else None
+            )
+            var = (
+                float(np.average((x - mean) ** 2, weights=w))
+                if mean is not None
+                else None
+            )
             stats = {
                 "min": float(x.min()),
                 "max": float(x.max()),
@@ -1098,23 +1239,37 @@ def histogram_bytes(
         inside = (x >= edges[0]) & (x <= edges[-1])
         outside = float((~inside).sum() if w is None else w[~inside].sum())
         return histogram_json(
-            edges, counts.tolist(), stats=stats, outside=outside, nonfinite=nonfinite
+            edges,
+            counts.tolist(),
+            stats=stats,
+            outside=outside,
+            nonfinite=nonfinite,
         )
 
     xs = [float(v) for v in _values(values)]
-    ws = [1.0] * len(xs) if weights is None else [float(v) for v in _values(weights)]
+    ws = (
+        [1.0] * len(xs)
+        if weights is None
+        else [float(v) for v in _values(weights)]
+    )
 
     if len(ws) != len(xs):
         raise ValueError("weights needs one value per value")
 
     pairs = [(v, wt) for v, wt in zip(xs, ws, strict=True) if math.isfinite(v)]
-    nonfinite = sum(wt for v, wt in zip(xs, ws, strict=True) if not math.isfinite(v))
+    nonfinite = sum(
+        wt for v, wt in zip(xs, ws, strict=True) if not math.isfinite(v)
+    )
     stats = {}
 
     if pairs:
         total = sum(wt for _, wt in pairs)
         mean = sum(v * wt for v, wt in pairs) / total if total else None
-        var = sum(wt * (v - mean) ** 2 for v, wt in pairs) / total if mean is not None else None
+        var = (
+            sum(wt * (v - mean) ** 2 for v, wt in pairs) / total
+            if mean is not None
+            else None
+        )
         stats = {
             "min": min(v for v, _ in pairs),
             "max": max(v for v, _ in pairs),
@@ -1136,7 +1291,9 @@ def histogram_bytes(
         i = min(bisect.bisect_right(edges, v) - 1, len(counts) - 1)
         counts[i] += wt
 
-    return histogram_json(edges, counts, stats=stats, outside=outside, nonfinite=nonfinite)
+    return histogram_json(
+        edges, counts, stats=stats, outside=outside, nonfinite=nonfinite
+    )
 
 
 def histogram_from_buckets(
@@ -1165,10 +1322,16 @@ def histogram_from_buckets(
     """
 
     stats = dict(stats or {})
-    used = [(a, b, c) for a, b, c in zip(lefts, rights, counts, strict=True) if c > 0]
+    used = [
+        (a, b, c)
+        for a, b, c in zip(lefts, rights, counts, strict=True)
+        if c > 0
+    ]
 
     if not used:
-        return histogram_json(_edges(0.0, 0.0, bins), [0.0] * bins, stats=stats)
+        return histogram_json(
+            _edges(0.0, 0.0, bins), [0.0] * bins, stats=stats
+        )
 
     smin, smax = stats.get("min"), stats.get("max")
     lo = max(min(a for a, _, _ in used), -math.inf if smin is None else smin)
@@ -1189,7 +1352,8 @@ def histogram_from_buckets(
             continue
 
         for i in range(
-            max(int((a - edges[0]) / width), 0), min(int((b - edges[0]) / width) + 1, bins)
+            max(int((a - edges[0]) / width), 0),
+            min(int((b - edges[0]) / width) + 1, bins),
         ):
             overlap = min(b, edges[i + 1]) - max(a, edges[i])
 
@@ -1229,7 +1393,10 @@ def cell_value(value: Any) -> Any:
 
 
 def table_bytes(
-    columns: list[str], kinds: dict[str, str], rows: list[list[Any]], row_id: str
+    columns: list[str],
+    kinds: dict[str, str],
+    rows: list[list[Any]],
+    row_id: str,
 ) -> tuple[bytes, str, dict[str, Any]]:
     """Encode a table as the stored JSON.
 
@@ -1256,15 +1423,24 @@ def table_bytes(
         if values and all(isinstance(v, bool) for v in values):
             return "bool"
 
-        if values and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in values):
+        if values and all(
+            isinstance(v, (int, float)) and not isinstance(v, bool)
+            for v in values
+        ):
             return "number"
 
         return "text"
 
     data = {
-        "columns": [{"name": c, "type": kind(i, c)} for i, c in enumerate(columns)],
+        "columns": [
+            {"name": c, "type": kind(i, c)} for i, c in enumerate(columns)
+        ],
         "id": row_id,
         "rows": rows,
     }
     meta = {"rows": len(rows), "columns": len(columns)}
-    return json.dumps(data, separators=(",", ":")).encode("utf-8"), TABLE_MIME, meta
+    return (
+        json.dumps(data, separators=(",", ":")).encode("utf-8"),
+        TABLE_MIME,
+        meta,
+    )

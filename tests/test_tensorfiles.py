@@ -18,18 +18,25 @@ import pytest
 from nuboard.server.runfiles import list_files
 from nuboard.server.tensorfiles import MAX_ENTRIES, inspect_file
 
-# -- PyTorch files written the way torch.save writes them, without torch ------------------
+# -- PyTorch files written the way torch.save writes them, without torch
+# ------------------
 
 
 def _fake_torch() -> tuple[types.ModuleType, types.ModuleType]:
-    """Modules named `torch` and `torch._utils` with the globals torch pickles refer to."""
+    """Modules `torch` and `torch._utils` with what torch pickles use."""
     torch = types.ModuleType("torch")
     utils = types.ModuleType("torch._utils")
 
-    for name in ("FloatStorage", "HalfStorage", "LongStorage", "BFloat16Storage"):
+    for name in (
+        "FloatStorage",
+        "HalfStorage",
+        "LongStorage",
+        "BFloat16Storage",
+    ):
         setattr(torch, name, type(name, (), {"__module__": "torch"}))
 
-    def _rebuild_tensor_v2(*args):  # pragma: no cover - only pickled, never called
+    # only pickled, never called
+    def _rebuild_tensor_v2(*args):  # pragma: no cover
         raise AssertionError
 
     def _rebuild_parameter(*args):  # pragma: no cover
@@ -44,7 +51,7 @@ def _fake_torch() -> tuple[types.ModuleType, types.ModuleType]:
 
 
 class _T:
-    """A tensor as torch pickles it: `_rebuild_tensor_v2(storage, offset, size, stride, ...)`."""
+    """A tensor as torch pickles it: `_rebuild_tensor_v2(...)`."""
 
     def __init__(self, shape, storage="FloatStorage", param=False):
         self.shape = tuple(shape)
@@ -55,13 +62,27 @@ class _T:
         torch = sys.modules["torch"]
         utils = sys.modules["torch._utils"]
         numel = int(np.prod(self.shape)) if self.shape else 1
-        stride = tuple(int(np.prod(self.shape[i + 1 :])) for i in range(len(self.shape)))
-        storage = _Persistent(("storage", getattr(torch, self.storage), "0", "cpu", numel))
-        args = (storage, 0, self.shape, stride, False, collections.OrderedDict())
+        stride = tuple(
+            int(np.prod(self.shape[i + 1 :])) for i in range(len(self.shape))
+        )
+        storage = _Persistent(
+            ("storage", getattr(torch, self.storage), "0", "cpu", numel)
+        )
+        args = (
+            storage,
+            0,
+            self.shape,
+            stride,
+            False,
+            collections.OrderedDict(),
+        )
         tensor = (utils._rebuild_tensor_v2, args)
 
         if self.param:
-            return (utils._rebuild_parameter, (_Rebuilt(tensor), True, collections.OrderedDict()))
+            return (
+                utils._rebuild_parameter,
+                (_Rebuilt(tensor), True, collections.OrderedDict()),
+            )
 
         return tensor
 
@@ -123,7 +144,10 @@ def test_pytorch_checkpoint_structure(tmp_path):
                 ("head.weight", _T((10, 256), "HalfStorage")),
             ]
         ),
-        "optimizer": {"state": {}, "param_groups": [{"lr": 3e-4, "betas": (0.9, 0.999)}]},
+        "optimizer": {
+            "state": {},
+            "param_groups": [{"lr": 3e-4, "betas": (0.9, 0.999)}],
+        },
     }
     path = tmp_path / "model.pth"
     _torch_zip(path, ckpt)
@@ -134,7 +158,8 @@ def test_pytorch_checkpoint_structure(tmp_path):
     assert entries["model/encoder.weight"]["shape"] == [256, 128]
     assert entries["model/encoder.weight"]["dtype"] == "float32"
     assert entries["model/encoder.weight"]["bytes"] == 256 * 128 * 4
-    assert entries["model/encoder.bias"]["shape"] == [256]  # a Parameter is its tensor
+    # a Parameter is its tensor
+    assert entries["model/encoder.bias"]["shape"] == [256]
     assert entries["model/head.weight"]["dtype"] == "float16"
     assert entries["epoch"]["value"] == "3"
     assert entries["optimizer/param_groups/0/betas"]["value"] == "(0.9, 0.999)"
@@ -157,10 +182,14 @@ def test_legacy_pytorch_format(tmp_path):
 
 
 def test_unknown_classes_are_listed_not_imported(tmp_path):
-    # A Lightning-style checkpoint with an argparse.Namespace of hyperparameters
+    # A Lightning-style checkpoint with an argparse.Namespace of
+    # hyperparameters
     import argparse
 
-    ckpt = {"hyper_parameters": argparse.Namespace(lr=0.1, layers=6), "state_dict": {"w": _T((2,))}}
+    ckpt = {
+        "hyper_parameters": argparse.Namespace(lr=0.1, layers=6),
+        "state_dict": {"w": _T((2,))},
+    }
     path = tmp_path / "last.ckpt"
     _torch_zip(path, ckpt)
     info = inspect_file(path)
@@ -200,7 +229,11 @@ def test_malicious_pickle_runs_nothing(tmp_path):
 def test_safetensors_npy_npz(tmp_path):
     header = {
         "__metadata__": {"format": "pt"},
-        "a.weight": {"dtype": "BF16", "shape": [3, 4], "data_offsets": [0, 24]},
+        "a.weight": {
+            "dtype": "BF16",
+            "shape": [3, 4],
+            "data_offsets": [0, 24],
+        },
         "b": {"dtype": "I64", "shape": [], "data_offsets": [24, 32]},
     }
     raw = json.dumps(header).encode()
@@ -218,9 +251,14 @@ def test_safetensors_npy_npz(tmp_path):
     assert info["params"] == 13
 
     np.save(tmp_path / "x.npy", np.zeros((5, 2), "float32"))
-    assert _by_path(inspect_file(tmp_path / "x.npy"))["array"]["shape"] == [5, 2]
+    assert _by_path(inspect_file(tmp_path / "x.npy"))["array"]["shape"] == [
+        5,
+        2,
+    ]
 
-    np.savez_compressed(tmp_path / "y.npz", a=np.zeros(3, "int16"), b=np.ones((2, 2)))
+    np.savez_compressed(
+        tmp_path / "y.npz", a=np.zeros(3, "int16"), b=np.ones((2, 2))
+    )
     entries = _by_path(inspect_file(tmp_path / "y.npz"))
     assert entries["a"]["dtype"] == "int16" and entries["b"]["bytes"] == 32
 
@@ -271,7 +309,8 @@ def test_malformed_files_never_raise(tmp_path, name, data):
             deep = [deep, 1]
 
         limit = sys.getrecursionlimit()
-        sys.setrecursionlimit(5000)  # Python 3.10 pickles this nesting one Python frame per level
+        # Python 3.10 pickles this nesting one Python frame per level
+        sys.setrecursionlimit(5000)
 
         try:
             _torch_zip(path, deep)
@@ -280,7 +319,9 @@ def test_malformed_files_never_raise(tmp_path, name, data):
     elif name == "badshape.pth":
         _torch_zip(path, {"w": _T((3, -1))})
     elif name == "badshape.safetensors":
-        raw = json.dumps({"w": {"dtype": "F32", "shape": ["x"], "data_offsets": [0, 0]}}).encode()
+        raw = json.dumps(
+            {"w": {"dtype": "F32", "shape": ["x"], "data_offsets": [0, 0]}}
+        ).encode()
         data = struct.pack("<Q", len(raw)) + raw
 
     if data is not None:
@@ -288,7 +329,14 @@ def test_malformed_files_never_raise(tmp_path, name, data):
 
     info = inspect_file(path)
     json.dumps(info)  # the result is always plain JSON
-    assert set(info) >= {"format", "entries", "tensors", "params", "bytes", "error"}
+    assert set(info) >= {
+        "format",
+        "entries",
+        "tensors",
+        "params",
+        "bytes",
+        "error",
+    }
 
     if name not in ("cycle.pth", "deep.pth"):
         assert info["error"], name
@@ -298,7 +346,10 @@ def test_malformed_files_never_raise(tmp_path, name, data):
 
 def test_many_tensors_are_capped_but_counted(tmp_path):
     n = MAX_ENTRIES + 50
-    header = {f"t{i}": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]} for i in range(n)}
+    header = {
+        f"t{i}": {"dtype": "F32", "shape": [2], "data_offsets": [0, 8]}
+        for i in range(n)
+    }
     raw = json.dumps(header).encode()
     path = tmp_path / "many.safetensors"
     path.write_bytes(struct.pack("<Q", len(raw)) + raw)
@@ -328,7 +379,10 @@ def test_run_folder_listing(tmp_path):
     listing = list_files(run)
     files = {f["path"]: f for f in listing["files"]}
     assert "files/link.txt" not in files
-    assert files["run.json"]["internal"] and not files["files/config.yaml"]["internal"]
+    assert (
+        files["run.json"]["internal"]
+        and not files["files/config.yaml"]["internal"]
+    )
     assert files["files/config.yaml"]["kind"] == "text"
     assert files["files/README"]["kind"] == "text"
     assert files["checkpoints/sched/e1.pth"] == {
@@ -337,4 +391,6 @@ def test_run_folder_listing(tmp_path):
         "size": 100,
     }
     assert files["blob"]["kind"] == "other"
-    assert listing["count"] == 6 and listing["bytes"] == sum(f["size"] for f in files.values())
+    assert listing["count"] == 6 and listing["bytes"] == sum(
+        f["size"] for f in files.values()
+    )

@@ -1,4 +1,4 @@
-"""A run resumed while the viewer is open: fresh data, stable media, later session wins."""
+"""A run resumed while the viewer is open: fresh, stable, later wins."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ import nuboard as nb
 from nuboard.reader import RunReader
 from nuboard.server import create_app
 
-QUIET = {"capture_env": False, "system_metrics": False, "capture_console": False}
+QUIET = {
+    "capture_env": False,
+    "system_metrics": False,
+    "capture_console": False,
+}
 
 
 def _first_session():
@@ -44,7 +48,8 @@ def test_cached_reader_sees_a_resumed_compacted_run():
     resumed.add_scalar("loss", 10.0, step=10)
     resumed.flush()
     reader.refresh()
-    assert reader.parquet is None  # the logs grew: Parquet no longer covers them
+    # the logs grew: Parquet no longer covers them
+    assert reader.parquet is None
     assert len(reader.scalars("loss")[0]) == 11
 
     resumed.finish()  # compacted again
@@ -69,7 +74,8 @@ def test_viewer_media_ids_stay_put_and_later_session_wins(tmp_path):
         after = c.get(f"/api/runs/{key}/media").json()["items"]
         imgs = [i for i in after if i["key"] == "img"]
         texts = [i for i in after if i["key"] == "note"]
-        assert [i["step"] for i in imgs] == list(range(20))  # no duplicates of steps 5-9
+        # no duplicates of steps 5-9
+        assert [i["step"] for i in imgs] == list(range(20))
         assert [t["text"] for t in texts[4:6]] == ["s0 step4", "s1 step5"]
 
         # the old URL still names the old item, so a cached copy is never wrong
@@ -80,7 +86,10 @@ def test_viewer_media_ids_stay_put_and_later_session_wins(tmp_path):
 
         detail = c.get(f"/api/runs/{key}").json()
         assert detail["media"]["img"]["count"] == 20
-        assert c.get(f"/api/runs/{key}/media", params={"rank": "x"}).status_code == 400
+        assert (
+            c.get(f"/api/runs/{key}/media", params={"rank": "x"}).status_code
+            == 400
+        )
 
     # the Python reader still lists every logged item
     assert len(RunReader(run.path).media("img")) == 25

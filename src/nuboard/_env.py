@@ -28,9 +28,9 @@ class DistInfo:
         rank: Global rank of this process; 0 for a single-process run.
         local_rank: Rank of this process on its own machine.
         world_size: Total number of processes in the job.
-        shared_id: An id common to every rank of the job (`TORCHELASTIC_RUN_ID` or
-            `SLURM_JOB_ID`), used to derive the same run id on every rank; None when
-            neither is set.
+        shared_id: An id common to every rank of the job (`TORCHELASTIC_RUN_ID`
+            or `SLURM_JOB_ID`), used to derive the same run id on every rank;
+            None when neither is set.
     """
 
     rank: int = 0
@@ -45,7 +45,7 @@ class DistInfo:
 
 
 def _env_int(*names: str) -> int | None:
-    """Return the integer value of the first of `names` that is set and parses, else None."""
+    """Return the int value of the first of `names` that parses, or None."""
 
     for name in names:
         value = os.environ.get(name)
@@ -62,9 +62,10 @@ def _env_int(*names: str) -> int | None:
 def detect_dist() -> DistInfo:
     """Read rank and world size from torchrun, SLURM or Open MPI variables.
 
-    Variables are tried in the order torchrun, SLURM, Open MPI, PMI. A process with
-    none of them set is treated as a single-process run, and so is one with
-    `<ENV_PREFIX>_STANDALONE=1` (for `srun -n N` tasks that are independent runs).
+    Variables are tried in the order torchrun, SLURM, Open MPI, PMI. A process
+    with none of them set is treated as a single-process run, and so is one
+    with `<ENV_PREFIX>_STANDALONE=1` (for `srun -n N` tasks that are
+    independent runs).
 
     Returns:
         The detected `DistInfo`.
@@ -73,23 +74,42 @@ def detect_dist() -> DistInfo:
     if os.environ.get(f"{ENV_PREFIX}_STANDALONE", "") not in ("", "0"):
         return DistInfo()
 
-    rank = _env_int("RANK", "SLURM_PROCID", "OMPI_COMM_WORLD_RANK", "PMI_RANK") or 0
-    local = _env_int("LOCAL_RANK", "SLURM_LOCALID", "OMPI_COMM_WORLD_LOCAL_RANK") or 0
-    world = _env_int("WORLD_SIZE", "SLURM_NTASKS", "OMPI_COMM_WORLD_SIZE", "PMI_SIZE") or 1
-    shared = os.environ.get("TORCHELASTIC_RUN_ID") or os.environ.get("SLURM_JOB_ID")
+    rank = (
+        _env_int("RANK", "SLURM_PROCID", "OMPI_COMM_WORLD_RANK", "PMI_RANK")
+        or 0
+    )
+    local = (
+        _env_int("LOCAL_RANK", "SLURM_LOCALID", "OMPI_COMM_WORLD_LOCAL_RANK")
+        or 0
+    )
+    world = (
+        _env_int(
+            "WORLD_SIZE", "SLURM_NTASKS", "OMPI_COMM_WORLD_SIZE", "PMI_SIZE"
+        )
+        or 1
+    )
+    shared = os.environ.get("TORCHELASTIC_RUN_ID") or os.environ.get(
+        "SLURM_JOB_ID"
+    )
 
     if shared == "none":  # torchrun's default when no rendezvous id is given
         shared = None
 
-    return DistInfo(rank=rank, local_rank=local, world_size=world, shared_id=shared)
+    return DistInfo(
+        rank=rank, local_rank=local, world_size=world, shared_id=shared
+    )
 
 
-# git never asks for a password, never takes the index lock (so a `git` command the user
-# runs at the same time is not refused), and speaks plain English
-_GIT_ENV = {"GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
+# git never asks for a password, never takes the index lock (so a `git` command
+# the user runs at the same time is not refused), and speaks plain English
+_GIT_ENV = {
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_OPTIONAL_LOCKS": "0",
+    "LC_ALL": "C",
+}
 
-# a repository's config cannot make capture run a program: no fsmonitor daemon here, and
-# every diff below is taken with --no-ext-diff --no-textconv
+# a repository's config cannot make capture run a program: no fsmonitor daemon
+# here, and every diff below is taken with --no-ext-diff --no-textconv
 _GIT_SAFE = ["-c", "core.fsmonitor=false"]
 _DIFF_SAFE = ["--no-ext-diff", "--no-textconv", "--no-color"]
 
@@ -100,8 +120,10 @@ MAX_LOCAL_PACKAGES = 20
 """Local packages whose git state is read; later ones keep only their path."""
 
 
-def _run(cmd: list[str], cwd: str | None = None, timeout: float = 3.0) -> str | None:
-    """Run `cmd` and return its stdout, or None if it fails, is missing or times out."""
+def _run(
+    cmd: list[str], cwd: str | None = None, timeout: float = 3.0
+) -> str | None:
+    """Run `cmd` and return its stdout, or None if it fails or times out."""
 
     is_git = cmd[:1] == ["git"]
 
@@ -126,9 +148,9 @@ def _run(cmd: list[str], cwd: str | None = None, timeout: float = 3.0) -> str | 
 def safe_url(url: str) -> str:
     """Return `url` without anything that could be a credential.
 
-    The user and password (`https://user:TOKEN@host/...`), query and fragment of
-    a URL with a scheme are removed. An scp-like remote (`git@host:org/repo`)
-    names a user, never a password, and is kept.
+    The user and password (`https://user:TOKEN@host/...`), query and fragment
+    of a URL with a scheme are removed. An scp-like remote
+    (`git@host:org/repo`) names a user, never a password, and is kept.
     """
     url = url.strip()
 
@@ -154,9 +176,12 @@ def _cwd() -> str | None:
 
 
 def _script_dir() -> str | None:
-    """The folder of the script that started this process, or None (notebooks, `-c`, REPL)."""
+    """The folder of the starting script, or None (notebooks, `-c`)."""
     main = sys.modules.get("__main__")
-    candidates = [getattr(main, "__file__", None), sys.argv[0] if sys.argv else None]
+    candidates = [
+        getattr(main, "__file__", None),
+        sys.argv[0] if sys.argv else None,
+    ]
 
     for path in candidates:
         if not path or not isinstance(path, str):
@@ -183,8 +208,10 @@ def _repo_root(directory: str | None) -> str | None:
     return root.strip() or None if root else None
 
 
-def _code_repo(code_dir: str | os.PathLike[str] | None) -> tuple[str | None, str | None]:
-    """Find the repository of the training code: `code_dir`, the script's folder, then the cwd.
+def _code_repo(
+    code_dir: str | os.PathLike[str] | None,
+) -> tuple[str | None, str | None]:
+    """Find the training code's repository: `code_dir`, script, then cwd.
 
     Returns:
         `(root, source)`: the repository's top folder and which place it was
@@ -201,8 +228,10 @@ def _code_repo(code_dir: str | os.PathLike[str] | None) -> tuple[str | None, str
 
     if code_dir is not None and not found[0][1]:
         warnings.warn(
-            f"code_dir={os.fspath(code_dir)!r} is not inside a git repository; "
-            "looking for one from the script's folder and the working directory instead",
+            f"code_dir={os.fspath(code_dir)!r} is not inside a git "
+            "repository; "
+            "looking for one from the script's folder and the working "
+            "directory instead",
             stacklevel=4,
         )
 
@@ -216,7 +245,8 @@ def _code_repo(code_dir: str | os.PathLike[str] | None) -> tuple[str | None, str
 
     if source == "script" and cwd_root and cwd_root != root:
         warnings.warn(
-            f"recording git info of the script's repository {root}, not of the working "
+            f"recording git info of the script's repository {root}, not of "
+            "the working "
             f"directory's {cwd_root}; pass code_dir= to choose",
             stacklevel=4,
         )
@@ -269,21 +299,38 @@ def git_info(
 
 def _describe(root: str, source: str | None) -> tuple[dict[str, object], str]:
     """`git_info` for the working tree at `root`."""
-    commit = (_run(["git", "rev-parse", "--verify", "-q", "HEAD"], root) or "").strip() or None
-    branch = (_run(["git", "symbolic-ref", "-q", "--short", "HEAD"], root) or "").strip() or None
-    remote = (_run(["git", "config", "--get", "remote.origin.url"], root) or "").strip()
+    commit = (
+        _run(["git", "rev-parse", "--verify", "-q", "HEAD"], root) or ""
+    ).strip() or None
+    branch = (
+        _run(["git", "symbolic-ref", "-q", "--short", "HEAD"], root) or ""
+    ).strip() or None
+    remote = (
+        _run(["git", "config", "--get", "remote.origin.url"], root) or ""
+    ).strip()
 
-    # before the first commit there is no HEAD to compare with: the staged files are the change
-    diff_cmd = ["git", "diff", "HEAD"] if commit else ["git", "diff", "--cached"]
+    # before the first commit there is no HEAD to compare with: the staged
+    # files are the change
+    diff_cmd = (
+        ["git", "diff", "HEAD"] if commit else ["git", "diff", "--cached"]
+    )
     diff = _run([*diff_cmd, *_DIFF_SAFE], root, timeout=10.0)
 
-    untracked_out = _run(["git", "ls-files", "--others", "--exclude-standard", "-z"], root, 10.0)
-    untracked = None if untracked_out is None else len([f for f in untracked_out.split("\0") if f])
+    untracked_out = _run(
+        ["git", "ls-files", "--others", "--exclude-standard", "-z"], root, 10.0
+    )
+    untracked = (
+        None
+        if untracked_out is None
+        else len([f for f in untracked_out.split("\0") if f])
+    )
 
     pushed: bool | None = None
 
     if commit:
-        remotes = _run(["git", "for-each-ref", "--count=1", "refs/remotes"], root)
+        remotes = _run(
+            ["git", "for-each-ref", "--count=1", "refs/remotes"], root
+        )
         containing = _run(["git", "branch", "-r", "--contains", commit], root)
 
         if remotes and containing is not None:
@@ -320,10 +367,10 @@ def _direct_url(dist: metadata.Distribution) -> dict[str, Any] | None:
 
 
 def _requirement(dist: metadata.Distribution, name: str, version: str) -> str:
-    """One `pip freeze` line, keeping a VCS install's commit (PEP 610) without credentials.
+    """One `pip freeze` line, keeping a VCS commit (PEP 610), no secrets.
 
-    A package installed from a local path gets `name==version  # local: <path>`;
-    `freeze` adds the state of its folder.
+    A package installed from a local path gets `name==version  # local:
+    <path>`; `freeze` adds the state of its folder.
     """
     direct = _direct_url(dist)
 
@@ -341,7 +388,9 @@ def _requirement(dist: metadata.Distribution, name: str, version: str) -> str:
 
     if vcs and url:
         kind = vcs.get("vcs") or "git"
-        return f"{name} @ {kind}+{safe_url(url)}" + (f"@{commit}" if commit else "")
+        return f"{name} @ {kind}+{safe_url(url)}" + (
+            f"@{commit}" if commit else ""
+        )
 
     if isinstance(direct.get("archive_info"), dict) and url:
         return f"{name} @ {safe_url(url)}"
@@ -353,19 +402,25 @@ def _local_path(url: str) -> str:
     """The path of a `file:` URL."""
     parts = urlsplit(url)
     path = url2pathname(parts.path)
-    return f"//{parts.netloc}{path}" if parts.netloc not in ("", "localhost") else path
+    return (
+        f"//{parts.netloc}{path}"
+        if parts.netloc not in ("", "localhost")
+        else path
+    )
 
 
 def _pip_url(remote: str) -> str | None:
-    """`remote` as a URL pip can clone, or None for a remote on this machine."""
+    """`remote` as a URL pip can clone, or None for a local remote."""
 
     if re.match(r"^(https?|ssh|git)://", remote):
         return safe_url(remote)
 
-    scp = re.match(r"^([\w.-]+@)?([\w.-]+):(?!//)(.+)$", remote)  # git@host:org/repo
+    # git@host:org/repo
+    scp = re.match(r"^([\w.-]+@)?([\w.-]+):(?!//)(.+)$", remote)
 
     if scp and not re.match(r"^[A-Za-z]:[\\/]", remote):  # not a Windows path
-        return f"ssh://{scp.group(1) or ''}{scp.group(2)}/{scp.group(3).lstrip('/')}"
+        user, host, path = scp.group(1) or "", scp.group(2), scp.group(3)
+        return f"ssh://{user}{host}/{path.lstrip('/')}"
 
     return None
 
@@ -387,7 +442,7 @@ def _local_line(
     repos: dict[str, tuple[dict[str, object], str, str | None]],
     patches: dict[str, str],
 ) -> str:
-    """The `requirements.txt` line of a package installed from the folder `path`.
+    """The `requirements.txt` line of a package installed from `path`.
 
     `repos` caches each repository's `_describe` and the name of its patch, so
     packages of one repository share it; a patch to write lands in `patches`.
@@ -420,7 +475,10 @@ def _local_line(
     where = f"git {commit}" if commit else "git, no commits yet"
 
     if info.get("patch_bytes"):
-        return f"{plain}, {where} (dirty), patch too large ({info['patch_bytes']} bytes)"
+        return (
+            f"{plain}, {where} (dirty), patch too large "
+            f"({info['patch_bytes']} bytes)"
+        )
 
     if patch:
         return f"{plain}, {where} (dirty), patch: {patch}"
@@ -446,7 +504,7 @@ def _local_line(
 
 
 def freeze(main_root: str | None = None) -> tuple[str, dict[str, str]]:
-    """List installed packages in `pip freeze` style, with the git state of local ones.
+    """List packages `pip freeze` style, with the git state of local ones.
 
     No `pip` is started. Each distribution appears once, sorted
     case-insensitively: `name==version`, or `name @ git+URL@commit` for one
@@ -475,7 +533,8 @@ def freeze(main_root: str | None = None) -> tuple[str, dict[str, str]]:
     except Exception:
         dists = []
 
-    for dist in dists:  # in sys.path order: the first of a name is the one imported
+    # in sys.path order: the first of a name is the one imported
+    for dist in dists:
         try:
             name = dist.metadata["Name"]
             version = dist.version
@@ -489,12 +548,21 @@ def freeze(main_root: str | None = None) -> tuple[str, dict[str, str]]:
         direct = _direct_url(dist) or {}
         url = str(direct.get("url") or "")
 
-        if url.startswith("file:") and isinstance(direct.get("dir_info"), dict):
+        if url.startswith("file:") and isinstance(
+            direct.get("dir_info"), dict
+        ):
             if inspected < MAX_LOCAL_PACKAGES:
                 inspected += 1
 
                 try:
-                    line = _local_line(name, version, _local_path(url), main_root, repos, patches)
+                    line = _local_line(
+                        name,
+                        version,
+                        _local_path(url),
+                        main_root,
+                        repos,
+                        patches,
+                    )
                 except Exception:  # keep the plain line
                     pass
 
@@ -508,15 +576,18 @@ def pip_freeze() -> str:
     return freeze()[0]
 
 
-def cuda_order(gpus: list[tuple[int, str]], visible: str | None) -> list[tuple[int, str]]:
-    """Return the GPUs CUDA shows this process, in `cuda:0`, `cuda:1`, ... order.
+def cuda_order(
+    gpus: list[tuple[int, str]], visible: str | None
+) -> list[tuple[int, str]]:
+    """Return the GPUs CUDA shows this process, in `cuda:N` order.
 
     Follows CUDA's reading of `CUDA_VISIBLE_DEVICES`: a comma-separated list of
     GPU indices or UUIDs (a unique prefix of a `GPU-...` UUID is enough), ended
     by the first entry that names no GPU or one already listed.
 
     Args:
-        gpus: `(index, uuid)` of every GPU of the machine, as `nvidia-smi` lists them.
+        gpus: `(index, uuid)` of every GPU of the machine, as `nvidia-smi`
+            lists them.
         visible: The value of `CUDA_VISIBLE_DEVICES`, or None when it is unset.
 
     Returns:
@@ -554,8 +625,8 @@ def gpus() -> list[dict[str, object]]:
 
     Returns:
         One dict per GPU with `device` (such as `"cuda:0"`), `index` (the GPU's
-        index on the machine), `uuid`, `name`, `memory` and `driver`; empty when
-        `nvidia-smi` is not installed or fails.
+        index on the machine), `uuid`, `name`, `memory` and `driver`; empty
+        when `nvidia-smi` is not installed or fails.
     """
 
     if shutil.which("nvidia-smi") is None:
@@ -594,8 +665,8 @@ def environment() -> dict[str, object]:
     """Describe the machine and process the run is started in.
 
     Returns:
-        A dict with the host name, platform, Python version and executable, `argv`,
-        working directory, process id, GPUs and `CUDA_VISIBLE_DEVICES`.
+        A dict with the host name, platform, Python version and executable,
+        `argv`, working directory, process id, GPUs and `CUDA_VISIBLE_DEVICES`.
     """
     return {
         "host": socket.gethostname(),

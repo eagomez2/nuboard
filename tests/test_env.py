@@ -1,4 +1,4 @@
-"""What a run records about its code and environment, under every condition we can set up."""
+"""What a run records about its code and environment."""
 
 from __future__ import annotations
 
@@ -16,7 +16,9 @@ import pytest
 import nuboard as nb
 from nuboard import _env
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+pytestmark = pytest.mark.skipif(
+    shutil.which("git") is None, reason="needs git"
+)
 
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t",
@@ -30,7 +32,11 @@ GIT_ENV = {
 
 def git(cwd, *args):
     return subprocess.run(
-        ["git", *args], cwd=cwd, check=True, capture_output=True, env={**os.environ, **GIT_ENV}
+        ["git", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        env={**os.environ, **GIT_ENV},
     ).stdout.decode()
 
 
@@ -48,7 +54,7 @@ def repo(path, commit=True):
 
 @pytest.fixture(autouse=True)
 def _no_script(monkeypatch):
-    """Pretend no script started the process (pytest's own would be found otherwise)."""
+    """Pretend no script started the process (pytest's would be found)."""
     monkeypatch.setitem(sys.modules, "__main__", types.ModuleType("__main__"))
     monkeypatch.setattr(sys, "argv", ["-c"])
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
@@ -59,15 +65,23 @@ def test_safe_url_drops_credentials_and_keeps_scp_remotes():
     assert _env.safe_url("https://user:TOKEN@github.com/org/repo.git") == (
         "https://github.com/org/repo.git"
     )
-    assert _env.safe_url("https://oauth2:glpat-x@gitlab.com/a/b?private_token=y#f") == (
-        "https://gitlab.com/a/b"
+    assert _env.safe_url(
+        "https://oauth2:glpat-x@gitlab.com/a/b?private_token=y#f"
+    ) == ("https://gitlab.com/a/b")
+    assert (
+        _env.safe_url("ssh://git@host:2222/org/repo")
+        == "ssh://host:2222/org/repo"
     )
-    assert _env.safe_url("ssh://git@host:2222/org/repo") == "ssh://host:2222/org/repo"
-    assert _env.safe_url("git@github.com:org/repo.git") == "git@github.com:org/repo.git"
+    assert (
+        _env.safe_url("git@github.com:org/repo.git")
+        == "git@github.com:org/repo.git"
+    )
     assert _env.safe_url("/srv/git/repo.git") == "/srv/git/repo.git"
 
 
-def test_outside_a_repository_and_without_git_nothing_is_recorded(tmp_path, monkeypatch):
+def test_outside_a_repository_and_without_git_nothing_is_recorded(
+    tmp_path, monkeypatch
+):
     monkeypatch.chdir(tmp_path)
     assert _env.git_info() == (None, None)
     monkeypatch.setattr(shutil, "which", lambda _: None)
@@ -81,12 +95,22 @@ def test_a_repository_without_commits(tmp_path, monkeypatch):
     monkeypatch.chdir(r)
     info, diff = _env.git_info()
     assert info is not None
-    assert info["commit"] is None and info["branch"] == "main" and info["pushed"] is None
-    assert info["dirty"] is True and info["untracked"] == 1 and info["source"] == "cwd"
+    assert (
+        info["commit"] is None
+        and info["branch"] == "main"
+        and info["pushed"] is None
+    )
+    assert (
+        info["dirty"] is True
+        and info["untracked"] == 1
+        and info["source"] == "cwd"
+    )
     assert "train.py" in (diff or "")
 
 
-def test_a_clean_checkout_detached_head_and_credentials_in_the_remote(tmp_path, monkeypatch):
+def test_a_clean_checkout_detached_head_and_credentials_in_the_remote(
+    tmp_path, monkeypatch
+):
     r = repo(tmp_path / "r")
     monkeypatch.chdir(r)
     info, diff = _env.git_info()
@@ -96,7 +120,13 @@ def test_a_clean_checkout_detached_head_and_credentials_in_the_remote(tmp_path, 
     assert info["root"] == str(r.resolve()) and len(str(info["commit"])) == 40
 
     git(r, "checkout", "-q", "--detach")
-    git(r, "remote", "add", "origin", "https://user:TOKEN@example.com/org/r.git")
+    git(
+        r,
+        "remote",
+        "add",
+        "origin",
+        "https://user:TOKEN@example.com/org/r.git",
+    )
     info, _ = _env.git_info()
     assert info is not None
     assert info["branch"] is None and info["commit"]
@@ -129,11 +159,14 @@ def test_uncommitted_changes_and_untracked_files(tmp_path, monkeypatch):
     info, diff = _env.git_info()
     assert info is not None and info["dirty"] is True
     assert "+print('changed')" in (diff or "")
-    assert info["untracked"] == 2  # new.py and .gitignore; ignored files are not counted
+    # new.py and .gitignore; ignored files are not counted
+    assert info["untracked"] == 2
     assert "new.py" not in json.dumps(info)  # only the count, never the names
 
 
-def test_the_script_folder_wins_over_the_working_directory(tmp_path, monkeypatch):
+def test_the_script_folder_wins_over_the_working_directory(
+    tmp_path, monkeypatch
+):
     code = repo(tmp_path / "code")
     other = repo(tmp_path / "dotfiles")
     monkeypatch.setattr(sys, "argv", [str(code / "train.py")])
@@ -168,7 +201,9 @@ def test_code_dir_wins_and_falls_back_with_a_warning(tmp_path, monkeypatch):
     assert info is not None and info["source"] == "cwd"
 
     with pytest.warns(UserWarning):
-        assert _env.git_info(code_dir=tmp_path / "missing")[0]["source"] == "cwd"  # type: ignore[index]
+        assert (
+            _env.git_info(code_dir=tmp_path / "missing")[0]["source"] == "cwd"
+        )  # type: ignore[index]
 
 
 def test_failures_inside_git_never_raise(tmp_path, monkeypatch):
@@ -182,7 +217,8 @@ def test_failures_inside_git_never_raise(tmp_path, monkeypatch):
     assert _env.git_info() == (None, None)
     monkeypatch.undo()
     monkeypatch.chdir(r)
-    monkeypatch.setattr(_env, "_run", lambda *a, **k: None)  # every git command fails
+    # every git command fails
+    monkeypatch.setattr(_env, "_run", lambda *a, **k: None)
     assert _env.git_info() == (None, None)
 
 
@@ -192,7 +228,8 @@ def test_a_deleted_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(gone)
     gone.rmdir()
 
-    if os.name == "nt":  # pragma: no cover - Windows cannot remove the working directory
+    # Windows cannot remove the working directory
+    if os.name == "nt":  # pragma: no cover
         pytest.skip("Windows keeps the working directory")
 
     assert _env.git_info() == (None, None)
@@ -233,9 +270,18 @@ def test_pip_freeze_keeps_vcs_commits_without_credentials(monkeypatch):
             },
         ),
         FakeDist(
-            "mine", "0.1", {"url": "file:///home/me/secret-project", "dir_info": {"editable": True}}
+            "mine",
+            "0.1",
+            {
+                "url": "file:///home/me/secret-project",
+                "dir_info": {"editable": True},
+            },
         ),
-        FakeDist("wheel", "1.0", {"url": "https://h.org/w.whl?sig=SECRET", "archive_info": {}}),
+        FakeDist(
+            "wheel",
+            "1.0",
+            {"url": "https://h.org/w.whl?sig=SECRET", "archive_info": {}},
+        ),
         FakeDist("broken", "1.0", broken=True),
         FakeDist("noversion", None),
     ]
@@ -251,7 +297,9 @@ def test_pip_freeze_keeps_vcs_commits_without_credentials(monkeypatch):
     assert "TOKEN" not in text and "SECRET" not in text
 
 
-def test_init_works_in_any_folder_and_records_what_it_can(tmp_path, monkeypatch):
+def test_init_works_in_any_folder_and_records_what_it_can(
+    tmp_path, monkeypatch
+):
     plain = tmp_path / "plain"
     plain.mkdir()
     monkeypatch.chdir(plain)
@@ -275,7 +323,9 @@ def test_init_works_in_any_folder_and_records_what_it_can(tmp_path, monkeypatch)
     assert meta["status"] == "finished"
 
 
-def test_init_with_code_dir_and_a_failing_capture_still_runs(tmp_path, monkeypatch):
+def test_init_with_code_dir_and_a_failing_capture_still_runs(
+    tmp_path, monkeypatch
+):
     code = repo(tmp_path / "code")
     (code / "train.py").write_text("print('edited')\n")
     monkeypatch.chdir(tmp_path)
@@ -299,18 +349,24 @@ def test_init_with_code_dir_and_a_failing_capture_still_runs(tmp_path, monkeypat
 
 
 def local(name, path, editable=True, version="0.3"):
-    return FakeDist(name, version, {"url": path.as_uri(), "dir_info": {"editable": editable}})
+    return FakeDist(
+        name,
+        version,
+        {"url": path.as_uri(), "dir_info": {"editable": editable}},
+    )
 
 
 def freeze_of(monkeypatch, dists, main_root=None):
     monkeypatch.setattr(_env.metadata, "distributions", lambda: dists)
     text, patches = _env.freeze(str(main_root) if main_root else None)
     names = (re.match(r"[\w.-]+", line) for line in text.splitlines())
-    return {m.group(): m.string[m.end() :].strip() for m in names if m}, patches
+    return {
+        m.group(): m.string[m.end() :].strip() for m in names if m
+    }, patches
 
 
 def pushed_repo(path, remote_url="https://user:TOKEN@example.com/org/lib.git"):
-    """A repository whose commit is on a remote, with `remote_url` as its origin."""
+    """A repository whose commit is on a remote at `remote_url`."""
     r = repo(path)
     bare = path.parent / f"{path.name}.git"
     git(path.parent, "init", "-q", "--bare", str(bare))
@@ -320,7 +376,9 @@ def pushed_repo(path, remote_url="https://user:TOKEN@example.com/org/lib.git"):
     return r
 
 
-def test_local_packages_record_the_state_of_their_folder(tmp_path, monkeypatch):
+def test_local_packages_record_the_state_of_their_folder(
+    tmp_path, monkeypatch
+):
     clean = pushed_repo(tmp_path / "clean")
     (clean / "pkg").mkdir()
     scp = pushed_repo(tmp_path / "scp", "git@github.com:org/scp.git")
@@ -342,21 +400,30 @@ def test_local_packages_record_the_state_of_their_folder(tmp_path, monkeypatch):
         ],
     )
     head = git(clean, "rev-parse", "HEAD").strip()
-    assert lines["clean"] == (f"@ git+https://example.com/org/lib.git@{head}  # local: {clean}")
+    assert lines["clean"] == (
+        f"@ git+https://example.com/org/lib.git@{head}  # local: {clean}"
+    )
     assert lines["sub"] == (
-        f"@ git+https://example.com/org/lib.git@{head}#subdirectory=pkg  # local: {clean / 'pkg'}"
+        f"@ git+https://example.com/org/lib.git@{head}#subdirectory=pkg  # "
+        f"local: {clean / 'pkg'}"
     )
     assert lines["scp"].startswith("@ git+ssh://git@github.com/org/scp.git@")
     commit = git(dirty, "rev-parse", "HEAD").strip()
-    assert lines["dirty"].endswith(f"local: {dirty}, git {commit} (dirty), patch: git-dirty.patch")
-    assert "+print('edited')" in patches["git-dirty.patch"] and len(patches) == 1
+    assert lines["dirty"].endswith(
+        f"local: {dirty}, git {commit} (dirty), patch: git-dirty.patch"
+    )
+    assert (
+        "+print('edited')" in patches["git-dirty.patch"] and len(patches) == 1
+    )
     assert lines["unpushed"].endswith("(not pushed)")
     assert lines["plain"].endswith(f"# local: {plain}, not under git")
     assert lines["gone"].endswith(f"# local: {tmp_path / 'gone'} (missing)")
     assert "TOKEN" not in "\n".join(lines.values())
 
 
-def test_packages_in_one_repository_share_a_patch_and_the_runs_own_gets_none(tmp_path, monkeypatch):
+def test_packages_in_one_repository_share_a_patch_and_the_runs_own_gets_none(
+    tmp_path, monkeypatch
+):
     lib = repo(tmp_path / "lib")
     (lib / "a").mkdir()
     (lib / "b").mkdir()
@@ -365,28 +432,40 @@ def test_packages_in_one_repository_share_a_patch_and_the_runs_own_gets_none(tmp
     (main / "train.py").write_text("print('main edited')\n")
     lines, patches = freeze_of(
         monkeypatch,
-        [local("alpha", lib / "a"), local("beta", lib / "b"), local("me", main)],
+        [
+            local("alpha", lib / "a"),
+            local("beta", lib / "b"),
+            local("me", main),
+        ],
         main_root=main,
     )
     assert list(patches) == ["git-alpha.patch"]
     assert lines["alpha"].endswith("patch: git-alpha.patch")
     assert lines["beta"].endswith("patch: git-alpha.patch")
-    assert lines["me"].endswith(f"# local: {main}, the run's repository (see run.json git)")
+    assert lines["me"].endswith(
+        f"# local: {main}, the run's repository (see run.json git)"
+    )
 
 
 def test_only_the_first_local_packages_are_inspected(tmp_path, monkeypatch):
     monkeypatch.setattr(_env, "MAX_LOCAL_PACKAGES", 1)
     first, second = repo(tmp_path / "first"), repo(tmp_path / "second")
-    lines, _ = freeze_of(monkeypatch, [local("first", first), local("second", second)])
+    lines, _ = freeze_of(
+        monkeypatch, [local("first", first), local("second", second)]
+    )
     assert lines["first"].endswith("(not pushed)")
     assert lines["second"] == f"==0.3  # local: {second}"
 
 
-def test_capture_runs_no_program_from_the_repository_config(tmp_path, monkeypatch):
+def test_capture_runs_no_program_from_the_repository_config(
+    tmp_path, monkeypatch
+):
     r = repo(tmp_path / "r")
     marker = tmp_path / "ran"
     hook = tmp_path / "hook.sh"
-    hook.write_text(f'#!/bin/sh\ntouch {marker}\ncat "$1" 2>/dev/null\nexit 0\n')
+    hook.write_text(
+        f'#!/bin/sh\ntouch {marker}\ncat "$1" 2>/dev/null\nexit 0\n'
+    )
     hook.chmod(0o755)
     (r / ".gitattributes").write_text("*.txt diff=evil\n")
     (r / "notes.txt").write_text("a\n")
@@ -398,7 +477,9 @@ def test_capture_runs_no_program_from_the_repository_config(tmp_path, monkeypatc
     (r / "notes.txt").write_text("b\n")
 
     # the same repository does run the program when git is called plainly
-    subprocess.run(["git", "diff", "HEAD"], cwd=r, capture_output=True, check=False)
+    subprocess.run(
+        ["git", "diff", "HEAD"], cwd=r, capture_output=True, check=False
+    )
     assert marker.exists()
     marker.unlink()
 
@@ -435,7 +516,9 @@ def test_init_writes_the_patch_of_a_local_package(tmp_path, monkeypatch):
     main = repo(tmp_path / "main")
     real = list(_env.metadata.distributions())
     monkeypatch.setattr(
-        _env.metadata, "distributions", lambda: [local("mylib", lib), local("main", main), *real]
+        _env.metadata,
+        "distributions",
+        lambda: [local("mylib", lib), local("main", main), *real],
     )
     monkeypatch.chdir(main)
 
@@ -451,14 +534,23 @@ def test_init_writes_the_patch_of_a_local_package(tmp_path, monkeypatch):
 
 
 def test_local_files_and_failures_keep_a_plain_line(tmp_path, monkeypatch):
-    wheel = FakeDist("whl", "1.0", {"url": (tmp_path / "w.whl").as_uri(), "archive_info": {}})
+    wheel = FakeDist(
+        "whl",
+        "1.0",
+        {"url": (tmp_path / "w.whl").as_uri(), "archive_info": {}},
+    )
     vcs = FakeDist(
         "fromgit",
         "2.0",
-        {"url": (tmp_path / "src").as_uri(), "vcs_info": {"vcs": "git", "commit_id": "abc"}},
+        {
+            "url": (tmp_path / "src").as_uri(),
+            "vcs_info": {"vcs": "git", "commit_id": "abc"},
+        },
     )
     odd = FakeDist("odd", "1.0", {"url": "file:", "dir_info": {}})
-    lines, patches = freeze_of(monkeypatch, [wheel, vcs, odd, local("lib", repo(tmp_path / "l"))])
+    lines, patches = freeze_of(
+        monkeypatch, [wheel, vcs, odd, local("lib", repo(tmp_path / "l"))]
+    )
     assert lines["whl"] == f"==1.0  # local: {tmp_path / 'w.whl'}"
     assert lines["fromgit"] == f"==2.0  # local: {tmp_path / 'src'}, git abc"
     assert lines["odd"].startswith("==1.0  # local:") and patches == {}

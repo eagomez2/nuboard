@@ -24,7 +24,9 @@ from nuboard.reader import RunReader
 
 def test_init_creates_self_contained_folder(tmp_path):
     with nb.init(
-        "proj", run_name="base line:1", config={"lr": 1e-3, "opt": {"b": [0.9, 0.95]}}
+        "proj",
+        run_name="base line:1",
+        config={"lr": 1e-3, "opt": {"b": [0.9, 0.95]}},
     ) as run:
         run.add_scalar({"loss": 1.0, "nested": {"acc": 0.5}}, step=0)
 
@@ -37,12 +39,16 @@ def test_init_creates_self_contained_folder(tmp_path):
     assert meta["status"] == "finished"
     assert meta["config"]["opt"]["b"] == [0.9, 0.95]
     assert meta["summary"]["nested/acc"]["last"] == 0.5
-    assert {"requirements.txt", "command.txt"} <= set(os.listdir(run.path / "files"))
+    assert {"requirements.txt", "command.txt"} <= set(
+        os.listdir(run.path / "files")
+    )
     assert "config.json" not in os.listdir(run.path / "files")
 
     for f in run.path.rglob("*"):  # nothing points outside the folder
         if f.is_file() and f.suffix in (".json", ".txt"):
-            assert str(tmp_path / "exp" / "other") not in f.read_text("utf-8", errors="ignore")
+            assert str(tmp_path / "exp" / "other") not in f.read_text(
+                "utf-8", errors="ignore"
+            )
 
 
 def test_add_file_copies_files_and_folders(tmp_path):
@@ -56,15 +62,22 @@ def test_add_file_copies_files_and_folders(tmp_path):
     with nb.init("files", capture_env=False) as run:
         files = run.path / "files"
         assert run.add_file(tmp_path / "config.yaml") == files / "config.yaml"
-        assert run.add_file(tmp_path / "config.yaml", "cfg/train.yaml") == files / "cfg/train.yaml"
+        assert (
+            run.add_file(tmp_path / "config.yaml", "cfg/train.yaml")
+            == files / "cfg/train.yaml"
+        )
         assert run.add_file(hydra, "hydra") == files / "hydra"
         assert run.add_file(hydra) == files / ".hydra"
         run.add_file(tmp_path / "config.yaml")  # overwrites in place
 
     assert (files / "config.yaml").read_text("utf-8") == "lr: 0.001\n"
     assert (files / "cfg" / "train.yaml").read_text("utf-8") == "lr: 0.001\n"
-    assert (files / "hydra" / "config.yaml").read_text("utf-8") == "model: vit\n"
-    assert (files / "hydra" / "sub" / "overrides.yaml").read_text("utf-8") == "- lr=0.1\n"
+    assert (files / "hydra" / "config.yaml").read_text(
+        "utf-8"
+    ) == "model: vit\n"
+    assert (files / "hydra" / "sub" / "overrides.yaml").read_text(
+        "utf-8"
+    ) == "- lr=0.1\n"
     assert (files / ".hydra" / "sub" / "overrides.yaml").exists()
     assert not [p for p in files.rglob("*.tmp")]
 
@@ -73,7 +86,15 @@ def test_add_file_rejects_unsafe_names(tmp_path):
     (tmp_path / "a.toml").write_text("x = 1\n", "utf-8")
     run = nb.init("files", capture_env=False)
 
-    for bad in ("../x", "a/../../x", str(tmp_path / "abs.toml"), "/abs.toml", "C:\\x", "", "."):
+    for bad in (
+        "../x",
+        "a/../../x",
+        str(tmp_path / "abs.toml"),
+        "/abs.toml",
+        "C:\\x",
+        "",
+        ".",
+    ):
         with pytest.raises(ValueError):
             run.add_file(tmp_path / "a.toml", bad)
 
@@ -92,7 +113,9 @@ def test_log_values_and_steps(tmp_path):
     run.add_scalar({"a": 4})  # step 11
     import numpy as np
 
-    run.add_scalar({"np": np.float32(1.5), "flag": True, "nan": float("nan")}, step=12)
+    run.add_scalar(
+        {"np": np.float32(1.5), "flag": True, "nan": float("nan")}, step=12
+    )
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
@@ -137,18 +160,29 @@ def test_exception_marks_run_crashed():
 
 
 def test_process_killed_without_finish_keeps_flushed_data(tmp_path):
+    src = str(os.path.join(os.path.dirname(nb.__file__), ".."))
     script = textwrap.dedent(f"""
         import os, sys, time
-        sys.path.insert(0, {str(os.path.join(os.path.dirname(nb.__file__), ".."))!r})
+        sys.path.insert(0, {src!r})
         import nuboard as nb
-        run = nb.init("p", dir={str(tmp_path / "crash")!r}, capture_env=False, flush_interval=0.05)
+        run = nb.init(
+            "p",
+            dir={str(tmp_path / "crash")!r},
+            capture_env=False,
+            flush_interval=0.05,
+        )
         for i in range(1000):
             run.add_scalar({{"loss": 1.0 / (i + 1)}}, step=i)
         run.flush()
         print(run.path, flush=True)
         os._exit(1)  # no finish(), no atexit: like SIGKILL or a node failure
     """)
-    out = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=60)
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     path = out.stdout.strip().splitlines()[-1]
     reader = RunReader(path)
     steps, _, _ = reader.scalars("loss")
@@ -186,7 +220,9 @@ def test_resume_new_session_later_wins():
     with pytest.raises(FileNotFoundError):
         nb.init("p", run_id="nope", resume="must", capture_env=False)
 
-    created = nb.init("p", run_id="20250101T0000-c61e17cd", resume="auto", capture_env=False)
+    created = nb.init(
+        "p", run_id="20250101T0000-c61e17cd", resume="auto", capture_env=False
+    )
     created.finish()
     assert created.path.name == "20250101T0000-c61e17cd"
 
@@ -216,13 +252,19 @@ def test_fork_of_a_resumed_run_takes_the_later_session_and_bands():
 
     parent.finish()
     resumed = nb.init("p", run_id=parent.id, resume="must", capture_env=False)
-    resumed.add_scalar("loss", 30.0, step=3)  # restarted from the step 3 checkpoint
+    # restarted from the step 3 checkpoint
+    resumed.add_scalar("loss", 30.0, step=3)
     resumed.finish()
     child = nb.init("p", fork_from=(parent.id, 4), capture_env=False)
     child.finish()
     reader = RunReader(child.path)
     steps, _, values = reader.scalars("loss")
-    assert list(steps) == [0, 1, 2, 3] and list(values) == [0.0, 1.0, 2.0, 30.0]
+    assert list(steps) == [0, 1, 2, 3] and list(values) == [
+        0.0,
+        1.0,
+        2.0,
+        30.0,
+    ]
     bounds = reader.bounds("loss")
     assert bounds is not None and list(bounds[0][:3]) == [-1.0, 0.0, 1.0]
 
@@ -278,7 +320,9 @@ def test_text_and_media(tmp_path):
 
     run = nb.init("p", capture_env=False)
     run.add_text("gen", "once upon a time", step=1)
-    run.add_image("img", np.zeros((4, 5, 3), dtype=np.uint8), step=2, caption="black")
+    run.add_image(
+        "img", np.zeros((4, 5, 3), dtype=np.uint8), step=2, caption="black"
+    )
     run.add_html("page", "<b>hi</b>", step=3)
     run.finish()
     r = RunReader(run.path)
@@ -299,7 +343,9 @@ def test_point_clouds(tmp_path):
 
     run = nb.init("p", capture_env=False)
     xyz = np.arange(12, dtype="float64").reshape(4, 3)
-    run.add_point_cloud("scan", xyz, step=1, colors=np.full((4, 3), 0.5), caption="toy")
+    run.add_point_cloud(
+        "scan", xyz, step=1, colors=np.full((4, 3), 0.5), caption="toy"
+    )
     run.add_point_cloud("plain", [(0, 0, 0), (1, 2, 3)], step=1)
     run.add_point_cloud("named", xyz, step=1, axes=("x (m)", "y (m)", "z (m)"))
     run.add_point_cloud("shown", xyz, step=1, axes=True)
@@ -317,11 +363,22 @@ def test_point_clouds(tmp_path):
     r = RunReader(run.path)
     scan, plain, named, shown = r.media()
     assert scan.meta["mime"] == "application/x-nuboard-points"
-    assert scan.meta["points"] == 4 and scan.meta["colors"] and scan.meta["caption"] == "toy"
+    assert (
+        scan.meta["points"] == 4
+        and scan.meta["colors"]
+        and scan.meta["caption"] == "toy"
+    )
     data = r.read_media(scan)
     assert np.frombuffer(data[:48], "<f4").tolist() == list(range(12))
     assert data[48:] == bytes([128] * 12)
-    assert np.frombuffer(r.read_media(plain), "<f4").tolist() == [0, 0, 0, 1, 2, 3]
+    assert np.frombuffer(r.read_media(plain), "<f4").tolist() == [
+        0,
+        0,
+        0,
+        1,
+        2,
+        3,
+    ]
     assert plain.meta["colors"] is False and "axes" not in plain.meta
     assert named.meta["axes"] == ["x (m)", "y (m)", "z (m)"]
     assert shown.meta["axes"] == ["x", "y", "z"]
@@ -332,10 +389,14 @@ def test_waveforms():
     wav = np.linspace(-0.5, 0.5, 800)
     vad = np.linspace(0, 1, 800)
     run = nb.init("w", capture_env=False)
-    figure = nb.WaveformFigure(wav, rate, {"vad": vad, "gain": -vad}, caption="c")
+    figure = nb.WaveformFigure(
+        wav, rate, {"vad": vad, "gain": -vad}, caption="c"
+    )
     run.add_figure("vad", figure, step=2)
     vad[:] = 7  # the call copied its input
-    run.add_figure("one", nb.WaveformFigure(wav[None], rate, wav, range=(0, 0.5)), step=2)
+    run.add_figure(
+        "one", nb.WaveformFigure(wav[None], rate, wav, range=(0, 0.5)), step=2
+    )
 
     with pytest.raises(ValueError, match="one value per sample"):
         run.add_figure("bad", nb.WaveformFigure(wav, rate, vad[:-1]))
@@ -346,16 +407,27 @@ def test_waveforms():
     run.finish()
     r = RunReader(run.path)
     two, one = r.media()
-    assert two.meta["mime"] == "application/x-nuboard-waveform" and two.meta["kind"] == "figure"
-    assert two.meta["signals"] == ["vad", "gain"] and two.meta["range"] == [-1.0, 1.0]
+    assert (
+        two.meta["mime"] == "application/x-nuboard-waveform"
+        and two.meta["kind"] == "figure"
+    )
+    assert two.meta["signals"] == ["vad", "gain"] and two.meta["range"] == [
+        -1.0,
+        1.0,
+    ]
     assert two.meta["samples"] == 800 and two.meta["sample_rate"] == rate
     assert two.meta["caption"] == "c"
     data = r.read_media(two)
     n = two.meta["audio_bytes"]
     assert data[:4] == b"RIFF" and len(data) == n + 2 * 800 * 4
     signals = np.frombuffer(data[n:], "<f4").reshape(2, 800)
-    assert np.allclose(signals[0], np.linspace(0, 1, 800)) and np.allclose(signals[1], -signals[0])
-    assert one.meta["signals"] == ["signal"] and one.meta["range"] == [0.0, 0.5]
+    assert np.allclose(signals[0], np.linspace(0, 1, 800)) and np.allclose(
+        signals[1], -signals[0]
+    )
+    assert one.meta["signals"] == ["signal"] and one.meta["range"] == [
+        0.0,
+        0.5,
+    ]
     assert two.meta["regions"] is None
 
 
@@ -370,11 +442,18 @@ def test_waveform_regions():
         # labels that can be on at once: a multi-hot row per frame
         "events": ([[1, 0], [1, 1], [0, 1], [0, 0]], ["dog", "bark"], 0.1),
     }
-    run.add_figure("vad", nb.WaveformFigure(wav, rate, wav, regions=regions), step=0)
+    run.add_figure(
+        "vad", nb.WaveformFigure(wav, rate, wav, regions=regions), step=0
+    )
     classes[:] = 0  # converted when logged
 
     with pytest.raises(ValueError, match="ends before it starts"):
-        run.add_figure("bad", nb.WaveformFigure(wav, rate, wav, regions={"t": [(0.5, 0.2, "x")]}))
+        run.add_figure(
+            "bad",
+            nb.WaveformFigure(
+                wav, rate, wav, regions={"t": [(0.5, 0.2, "x")]}
+            ),
+        )
 
     with pytest.raises(ValueError, match="class id 3 has no name"):
         bad = {"t": (np.array([0, 3]), ["a", "b"], 0.01)}
@@ -413,7 +492,13 @@ def test_histograms():
     weights = np.array([[0.0, 1.0], [1.0, 3.0], [np.nan, 2.0]])
     run.add_histogram("w", weights, step=3, bins=3)
     weights[:] = 0  # the call copied its input
-    run.add_histogram("plain", [1, 2, 2, 3, 10], step=3, bins=[0, 2, 4], weights=[1, 1, 1, 2, 5])
+    run.add_histogram(
+        "plain",
+        [1, 2, 2, 3, 10],
+        step=3,
+        bins=[0, 2, 4],
+        weights=[1, 1, 1, 2, 5],
+    )
 
     with pytest.raises(ValueError, match="increasing"):
         histogram_bytes([1.0], bins=[1, 1])
@@ -421,7 +506,11 @@ def test_histograms():
     run.finish()
     r = RunReader(run.path)
     w, plain = r.media()
-    assert w.meta["kind"] == "histogram" and w.meta["bins"] == 3 and w.meta["count"] == 5
+    assert (
+        w.meta["kind"] == "histogram"
+        and w.meta["bins"] == 3
+        and w.meta["count"] == 5
+    )
     data = json.loads(r.read_media(w))
     assert data["edges"] == [0, 1, 2, 3] and data["counts"] == [1, 2, 2]
     assert data["nonfinite"] == 1 and data["min"] == 0 and data["max"] == 3
@@ -430,7 +519,11 @@ def test_histograms():
 
     # pure Python, with weights: 10 lies outside the edges
     data = json.loads(r.read_media(plain))
-    assert data["counts"] == [1, 4] and data["outside"] == 5 and data["count"] == 10
+    assert (
+        data["counts"] == [1, 4]
+        and data["outside"] == 5
+        and data["count"] == 10
+    )
     assert data["mean"] == pytest.approx((1 + 2 + 2 + 6 + 50) / 10)
 
 
@@ -453,7 +546,9 @@ def test_pr_curves():
     data = json.loads(r.read_media(item))
     assert data["tp"] == [3, 2, 1, 1, 0] and data["fp"] == [2, 1, 1, 1, 0]
     assert data["fn"] == [0, 1, 2, 2, 3] and data["tn"] == [0, 1, 1, 1, 2]
-    assert data["precision"][2] == 0.5 and data["recall"][1] == pytest.approx(2 / 3, abs=1e-6)
+    assert data["precision"][2] == 0.5 and data["recall"][1] == pytest.approx(
+        2 / 3, abs=1e-6
+    )
     assert data["precision"][-1] == 1.0  # nothing predicted positive
 
 
@@ -463,11 +558,18 @@ def test_tables_with_media_cells(tmp_path):
     run = nb.init("t", capture_env=False)
     wav = np.zeros(800)
     rows = [
-        {"file": "a", "pesq": np.float32(2.5), "ok": True, "clip": nb.Audio(wav, sample_rate=8000)},
+        {
+            "file": "a",
+            "pesq": np.float32(2.5),
+            "ok": True,
+            "clip": nb.Audio(wav, sample_rate=8000),
+        },
         {"file": "b", "pesq": float("nan"), "ok": False, "note": "loud"},
     ]
     run.add_table("eval/samples", rows, step=3)
-    run.add_table("eval/samples", {"file": ["a", "b"], "pesq": [2.7, 1.9]}, step=4)
+    run.add_table(
+        "eval/samples", {"file": ["a", "b"], "pesq": [2.7, 1.9]}, step=4
+    )
 
     with pytest.raises(ValueError, match="row_id"):
         run.add_table("eval/samples", rows, row_id="nope")
@@ -490,8 +592,13 @@ def test_tables_with_media_cells(tmp_path):
     assert data["rows"][1] == ["b", None, False, None, "loud"]
     assert data["rows"][0][3] == {"$cell": "eval/samples#0/clip"}
     handle = nb.load("t").runs()[0]
-    assert handle.table("eval/samples") == [{"file": "a", "pesq": 2.7}, {"file": "b", "pesq": 1.9}]
-    assert handle.table("eval/samples", step=3)[0]["pesq"] == pytest.approx(2.5)
+    assert handle.table("eval/samples") == [
+        {"file": "a", "pesq": 2.7},
+        {"file": "b", "pesq": 1.9},
+    ]
+    assert handle.table("eval/samples", step=3)[0]["pesq"] == pytest.approx(
+        2.5
+    )
     assert handle.table("nothing") == []
 
 
@@ -544,7 +651,9 @@ def test_audio_arrays_files_and_bytes(tmp_path):
 
     assert abs(frames.max() - 32767) <= 1
     assert st.meta["channels"] == 2 and st.meta["duration"] == 0.5
-    assert f.meta["mime"] == "audio/flac" and r.read_media(f).startswith(b"fLaC")
+    assert f.meta["mime"] == "audio/flac" and r.read_media(f).startswith(
+        b"fLaC"
+    )
 
 
 def test_audio_needs_a_sample_rate_for_arrays():
@@ -562,7 +671,10 @@ def test_audio_needs_a_sample_rate_for_arrays():
 def test_figure_spec_dicts():
     from nuboard._media import figure_bytes
 
-    vega = {"$schema": "https://vega.github.io/schema/vega-lite/v6.json", "mark": "bar"}
+    vega = {
+        "$schema": "https://vega.github.io/schema/vega-lite/v6.json",
+        "mark": "bar",
+    }
     plotly = {"data": [{"type": "bar", "y": [1, 2]}], "layout": {}}
     assert figure_bytes(vega)[1] == "application/vnd.vegalite+json"
     assert figure_bytes(plotly)[1] == "application/vnd.plotly.v1+json"
@@ -589,7 +701,10 @@ def test_artifacts():
     assert used.version == 1 and latest.version == 2
     assert (used.files / "a.txt").read_text() == "hello"
     meta = json.loads((run.path / "run.json").read_text())
-    assert meta["inputs"] == [{"artifact": "ds", "version": 1}, {"artifact": "ds", "version": 2}]
+    assert meta["inputs"] == [
+        {"artifact": "ds", "version": 1},
+        {"artifact": "ds", "version": 2},
+    ]
     assert len(meta["outputs"]) == 2
 
 
@@ -597,12 +712,16 @@ def test_reference_artifacts_across_projects(tmp_path):
     data = tmp_path / "store" / "fineweb"
     data.mkdir(parents=True)
     (data / "a.txt").write_text("hello")
-    shared = nb.add_artifact("datasets", "fineweb", data, type="dataset", reference=True)
+    shared = nb.add_artifact(
+        "datasets", "fineweb", data, type="dataset", reference=True
+    )
     assert shared.manifest["producer_run"] is None
     assert shared.manifest["reference"] == str(data.resolve())
     assert "sha256" not in shared.manifest["files"][0]
     assert not (shared.path / "files").exists()  # nothing copied
-    hashed = nb.add_artifact("datasets", "fineweb", data / "a.txt", reference=True, checksum=True)
+    hashed = nb.add_artifact(
+        "datasets", "fineweb", data / "a.txt", reference=True, checksum=True
+    )
     assert hashed.manifest["files"][0]["sha256"].startswith("2cf24dba")
     assert hashed.files == data.resolve()  # a file's folder, as for copies
 
@@ -623,24 +742,36 @@ def test_reference_artifacts_across_projects(tmp_path):
         nb.get_artifact("datasets/fineweb:v1")
 
     (data / "a.txt").unlink()
-    assert nb.get_artifact("datasets/fineweb:v1").verify() == ["missing: a.txt"]
+    assert nb.get_artifact("datasets/fineweb:v1").verify() == [
+        "missing: a.txt"
+    ]
 
 
-def test_reference_relative_to_each_machines_data_folder(tmp_path, monkeypatch):
+def test_reference_relative_to_each_machines_data_folder(
+    tmp_path, monkeypatch
+):
     for machine in ("laptop", "cluster"):
         (tmp_path / machine / "fw").mkdir(parents=True)
         (tmp_path / machine / "fw" / "a.txt").write_text("hello")
 
     monkeypatch.setenv("NUBOARD_DATA_DIR", str(tmp_path / "laptop"))
-    art = nb.add_artifact("datasets", "fw", tmp_path / "laptop" / "fw", reference=True)
+    art = nb.add_artifact(
+        "datasets", "fw", tmp_path / "laptop" / "fw", reference=True
+    )
     assert art.manifest["reference"] == "${NUBOARD_DATA_DIR}/fw"
-    one = nb.add_artifact("datasets", "fw", tmp_path / "laptop" / "fw" / "a.txt", reference=True)
+    one = nb.add_artifact(
+        "datasets", "fw", tmp_path / "laptop" / "fw" / "a.txt", reference=True
+    )
     assert one.manifest["reference"] == "${NUBOARD_DATA_DIR}/fw/a.txt"
     monkeypatch.setenv("NUBOARD_DATA_DIR", str(tmp_path / "cluster"))
-    assert nb.get_artifact("datasets/fw:v2").files == tmp_path / "cluster" / "fw"
-    assert nb.get_artifact("datasets/fw:v1").verify() == []  # another copy, other mtimes
+    assert (
+        nb.get_artifact("datasets/fw:v2").files == tmp_path / "cluster" / "fw"
+    )
+    # another copy, other mtimes
+    assert nb.get_artifact("datasets/fw:v1").verify() == []
     monkeypatch.setenv("HOME", str(tmp_path / "laptop"))
-    monkeypatch.setenv("NUBOARD_DATA_DIR", "~")  # as a shell profile may leave it
+    # as a shell profile may leave it
+    monkeypatch.setenv("NUBOARD_DATA_DIR", "~")
     home = nb.add_artifact("datasets", "fw", "~/fw", reference=True)
     assert home.manifest["reference"] == "${NUBOARD_DATA_DIR}/fw"
     assert home.files == tmp_path / "laptop" / "fw"
@@ -665,7 +796,8 @@ def test_add_scalar_takes_one_value_or_several(tmp_path):
     with pytest.raises(TypeError, match="needs a value"):
         run.add_scalar("loss")
 
-    assert not hasattr(run, "log")  # removed in 0.13; add_scalar is the one way
+    # removed in 0.13; add_scalar is the one way
+    assert not hasattr(run, "log")
 
     run.finish()
     reader = RunReader(run.path)
@@ -687,7 +819,8 @@ def test_video_arrays_batches_and_files(tmp_path):
     clip = np.zeros((6, 8, 10, 3), dtype=np.uint8)
     clip[:, :, :, 0] = np.arange(6)[:, None, None] * 40
     run.add_video("clip", clip, step=1, fps=12, caption="red ramp")
-    run.add_video("batch", np.ones((3, 4, 3, 8, 10), dtype="float32"), step=1)  # N,T,C,H,W
+    # N,T,C,H,W
+    run.add_video("batch", np.ones((3, 4, 3, 8, 10), dtype="float32"), step=1)
     mp4 = tmp_path / "x.mp4"
     mp4.write_bytes(b"\x00\x00\x00\x18ftypisom" + bytes(16))
     run.add_video("file", mp4, step=1)
@@ -698,16 +831,20 @@ def test_video_arrays_batches_and_files(tmp_path):
     run.finish()
     r = RunReader(run.path)
     clip_m, batch_m, file_m = r.media()
-    assert clip_m.meta["mime"] == "image/apng" and clip_m.meta["kind"] == "video"
+    assert (
+        clip_m.meta["mime"] == "image/apng" and clip_m.meta["kind"] == "video"
+    )
     assert clip_m.meta["frames"] == 6 and clip_m.meta["fps"] == 12
     assert clip_m.meta["caption"] == "red ramp"
     img = Image.open(io.BytesIO(r.read_media(clip_m)))
     assert img.n_frames == 6 and img.size == (10, 8)
     img.seek(5)
     assert img.convert("RGB").getpixel((0, 0)) == (200, 0, 0)
-    assert (batch_m.meta["width"], batch_m.meta["height"]) == (20, 16)  # a 2x2 grid
+    # a 2x2 grid
+    assert (batch_m.meta["width"], batch_m.meta["height"]) == (20, 16)
     assert file_m.meta["mime"] == "video/mp4"
-    assert video_frames(np.zeros((2, 3, 5, 6))).shape == (2, 5, 6, 3)  # T,C,H,W
+    # T,C,H,W
+    assert video_frames(np.zeros((2, 3, 5, 6))).shape == (2, 5, 6, 3)
 
 
 def test_torch_tensors_are_copied_on_the_calling_thread():
@@ -717,7 +854,8 @@ def test_torch_tensors_are_copied_on_the_calling_thread():
     run = nb.init("p", capture_env=False)
     img = torch.zeros(3, 4, 5)
     run.add_image("img", img, step=0)
-    img.fill_(1.0)  # changing the buffer after the call must not change what was logged
+    # changing the buffer after the call must not change what was logged
+    img.fill_(1.0)
     run.add_scalar("loss", torch.tensor(0.5), step=0)
     run.add_scalar({"lr": torch.tensor(1e-3, dtype=torch.bfloat16)}, step=0)
     run.add_histogram("w", torch.randn(100, dtype=torch.bfloat16), step=0)
@@ -737,7 +875,9 @@ def test_torch_tensors_are_copied_on_the_calling_thread():
     assert set(by_key) == {"img", "w", "pc", "a", "v"}
     pixels = np.asarray(Image.open(io.BytesIO(r.read_media(by_key["img"]))))
     assert pixels.max() == 0
-    assert np.frombuffer(r.read_media(by_key["pc"]), "<f4").tolist() == list(range(12))
+    assert np.frombuffer(r.read_media(by_key["pc"]), "<f4").tolist() == list(
+        range(12)
+    )
     assert by_key["v"].meta["frames"] == 4
 
 
@@ -784,7 +924,9 @@ def test_add_scalar_baseline_is_saved_and_replaced():
 
 
 def test_a_helper_job_logs_into_the_run_without_touching_its_state():
-    train = nb.init("p", run_name="big", capture_env=False, system_metrics=False)
+    train = nb.init(
+        "p", run_name="big", capture_env=False, system_metrics=False
+    )
     train.add_scalar({"train/loss": 1.0}, step=0)
     train.flush()
     train._on_heartbeat()  # puts the summary in run.json
@@ -792,13 +934,21 @@ def test_a_helper_job_logs_into_the_run_without_touching_its_state():
     with pytest.raises(FileNotFoundError, match="leave out job"):
         nb.init("p", run_id="20250101T0000-0dd62557", job="eval")
 
-    ev = nb.init("p", run_id=train.id, job="eval", capture_env=False, system_metrics=False)
+    ev = nb.init(
+        "p",
+        run_id=train.id,
+        job="eval",
+        capture_env=False,
+        system_metrics=False,
+    )
     assert ev.job == "eval" and ev.path == train.path
 
     with pytest.raises(RuntimeError, match="already running"):
         nb.init("p", run_id=train.id, job="eval", capture_env=False)
 
-    with pytest.warns(UserWarning, match="train/loss is also logged by the main job"):
+    with pytest.warns(
+        UserWarning, match="train/loss is also logged by the main job"
+    ):
         ev.add_scalar({"train/loss": 5.0}, step=99)
 
     for epoch in range(3):
@@ -813,7 +963,8 @@ def test_a_helper_job_logs_into_the_run_without_touching_its_state():
     assert "baselines" not in main
     job = json.loads((train.path / "jobs" / "eval.json").read_text())
     assert job["status"] == "finished" and "eval/score" in job["summary"]
-    assert not (train.path / "data.parquet").exists()  # the main job compacts when it ends
+    # the main job compacts when it ends
+    assert not (train.path / "data.parquet").exists()
 
     train.flush()
     train._on_heartbeat()
@@ -821,7 +972,8 @@ def test_a_helper_job_logs_into_the_run_without_touching_its_state():
     assert meta is not None and meta["status"] == "running"
     assert [j["job"] for j in meta["jobs"]] == ["eval"]
     assert meta["summary"]["eval/score"]["last"] == 2.0
-    assert meta["summary"]["train/loss"]["last"] == pytest.approx(1 / 3)  # the main job wins
+    # the main job wins
+    assert meta["summary"]["train/loss"]["last"] == pytest.approx(1 / 3)
     assert meta["baselines"]["eval/score"]["value"] == 0.5
 
     reader = RunReader(train.path)
@@ -830,12 +982,26 @@ def test_a_helper_job_logs_into_the_run_without_touching_its_state():
     assert img.pack.endswith(f".s{ev.session}.pack")
     assert reader.read_media(img)[:4] == b"\x89PNG"
 
-    again = nb.init("p", run_id=train.id, job="eval", capture_env=False, system_metrics=False)
+    again = nb.init(
+        "p",
+        run_id=train.id,
+        job="eval",
+        capture_env=False,
+        system_metrics=False,
+    )
     assert again.session > ev.session  # a restart continues the job
     again.finish()
     train.finish()
-    assert len(json.loads((train.path / "jobs" / "eval.json").read_text())["sessions"]) == 2
-    assert (train.path / "data.parquet").exists()  # the last job to end compacts
+    assert (
+        len(
+            json.loads((train.path / "jobs" / "eval.json").read_text())[
+                "sessions"
+            ]
+        )
+        == 2
+    )
+    # the last job to end compacts
+    assert (train.path / "data.parquet").exists()
     after = RunReader(train.path)
     assert after.parquet is not None
     assert list(after.scalars("eval/score")[0]) == [0, 10, 20]
@@ -843,7 +1009,7 @@ def test_a_helper_job_logs_into_the_run_without_touching_its_state():
 
 @pytest.fixture
 def machine_zone(monkeypatch):
-    """Set this process's local time zone, as on a machine in another country."""
+    """Set this process's local time zone, as in another country."""
 
     if not hasattr(time, "tzset"):
         pytest.skip("time.tzset is not available on Windows")
@@ -861,7 +1027,8 @@ def test_sessions_record_the_machine_offset_and_host(machine_zone):
     import datetime as dt
     import socket
 
-    # a run started in Santiago in July (UTC-04:00) and resumed in Berlin (UTC+02:00)
+    # a run started in Santiago in July (UTC-04:00) and resumed in Berlin
+    # (UTC+02:00)
     july = dt.datetime(2026, 7, 15, 12, tzinfo=dt.timezone.utc).timestamp()
     machine_zone("America/Santiago")
     run = nb.init("p", system_metrics=False, _started=july)
@@ -869,17 +1036,30 @@ def test_sessions_record_the_machine_offset_and_host(machine_zone):
     run.finish(_ended=july + 60)
 
     machine_zone("Europe/Berlin")
-    again = nb.init("p", run_id=run.id, resume="must", capture_env=False, system_metrics=False)
+    again = nb.init(
+        "p",
+        run_id=run.id,
+        resume="must",
+        capture_env=False,
+        system_metrics=False,
+    )
     again.finish()
 
     sessions = json.loads((run.path / "run.json").read_text())["sessions"]
-    assert sessions[0]["utc_offset"] == sessions[0]["utc_offset_end"] == -4 * 3600
+    assert (
+        sessions[0]["utc_offset"] == sessions[0]["utc_offset_end"] == -4 * 3600
+    )
     assert sessions[0]["host"] == socket.gethostname()
     assert "host" not in sessions[1]  # capture_env=False leaves the host out
-    expected = dt.datetime.fromtimestamp(sessions[1]["started"]).astimezone().utcoffset()
+    expected = (
+        dt.datetime.fromtimestamp(sessions[1]["started"])
+        .astimezone()
+        .utcoffset()
+    )
     assert expected is not None
     assert sessions[1]["utc_offset"] == int(expected.total_seconds())
-    assert sessions[1]["utc_offset"] in (3600, 7200)  # Berlin, winter or summer
+    # Berlin, winter or summer
+    assert sessions[1]["utc_offset"] in (3600, 7200)
 
     # the run id holds the same offset: local 08:00 at 12:00 UTC
     assert run.id.startswith("20260715T0800-")
@@ -890,8 +1070,11 @@ def test_session_offset_follows_daylight_saving(machine_zone):
 
     machine_zone("America/Santiago")
     january = dt.datetime(2026, 1, 15, 12, tzinfo=dt.timezone.utc).timestamp()
-    run = nb.init("p", capture_env=False, system_metrics=False, _started=january)
-    run.finish(_ended=january + 200 * 86400)  # ended in August, after the clocks went back
+    run = nb.init(
+        "p", capture_env=False, system_metrics=False, _started=january
+    )
+    # ended in August, after the clocks went back
+    run.finish(_ended=january + 200 * 86400)
 
     session = json.loads((run.path / "run.json").read_text())["sessions"][0]
     assert session["utc_offset"] == -3 * 3600
@@ -905,13 +1088,20 @@ def test_runs_without_session_offsets_still_load(tmp_path):
     path = run.path / "run.json"
     meta = json.loads(path.read_text())
 
-    for s in meta["sessions"]:  # as written by versions before the offset was recorded
+    # as written by versions before the offset was recorded
+    for s in meta["sessions"]:
         s.pop("utc_offset", None)
         s.pop("utc_offset_end", None)
         s.pop("host", None)
 
     path.write_text(json.dumps(meta))
-    again = nb.init("p", run_id=run.id, resume="must", capture_env=False, system_metrics=False)
+    again = nb.init(
+        "p",
+        run_id=run.id,
+        resume="must",
+        capture_env=False,
+        system_metrics=False,
+    )
     again.finish()
     sessions = json.loads(path.read_text())["sessions"]
     assert "utc_offset" not in sessions[0]
@@ -926,12 +1116,18 @@ def test_second_run_in_one_distributed_job_gets_its_own_id(monkeypatch):
     monkeypatch.setenv("WORLD_SIZE", "2")
     monkeypatch.setenv("RANK", "0")
     monkeypatch.setenv("SLURM_JOB_ID", "4242")
-    quiet = {"capture_env": False, "system_metrics": False, "capture_console": False}
+    quiet = {
+        "capture_env": False,
+        "system_metrics": False,
+        "capture_console": False,
+    }
     train = nb.init("dist3", **quiet)
     train.finish()
-    evaluate = nb.init("dist3", **quiet)  # same job, same minute: used to raise FileExistsError
+    # same job, same minute: used to raise FileExistsError
+    evaluate = nb.init("dist3", **quiet)
     evaluate.finish()
-    assert train.id.endswith(nbrun._hash_from("4242"))  # the first run keeps today's id
+    # the first run keeps today's id
+    assert train.id.endswith(nbrun._hash_from("4242"))
     assert train.id != evaluate.id
 
 
@@ -941,7 +1137,8 @@ def test_rank_skips_an_old_folder_with_the_same_suffix(monkeypatch, tmp_path):
     runs = tmp_path / "exp" / "dist4" / "runs"
     old = runs / f"20200101T0000-{nbrun._hash_from('77')}"
     old.mkdir(parents=True)
-    (old / "run.json").write_text('{"started": 1577836800}', "utf-8")  # a requeued job's old run
+    # a requeued job's old run
+    (old / "run.json").write_text('{"started": 1577836800}', "utf-8")
     monkeypatch.setattr(nbrun, "_shared_inits", {})
     monkeypatch.setenv("WORLD_SIZE", "2")
     monkeypatch.setenv("RANK", "1")
@@ -971,7 +1168,8 @@ def test_sigterm_finishes_the_run_as_killed(tmp_path):
     import subprocess
     import sys
 
-    if not hasattr(signal, "SIGKILL"):  # pragma: no cover - Windows has no POSIX SIGTERM delivery
+    # Windows has no POSIX SIGTERM delivery
+    if not hasattr(signal, "SIGKILL"):  # pragma: no cover
         pytest.skip("POSIX signals only")
 
     script = (
@@ -981,7 +1179,9 @@ def test_sigterm_finishes_the_run_as_killed(tmp_path):
         "print(run.path, flush=True)\n"
         "time.sleep(60)\n"
     )
-    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, text=True
+    )
     path = proc.stdout.readline().strip()  # type: ignore[union-attr]
     proc.send_signal(signal.SIGTERM)
     assert proc.wait(timeout=30) == -signal.SIGTERM
@@ -1002,8 +1202,10 @@ def test_sigterm_during_finish_lets_it_complete(tmp_path):
         "import nuboard as nb, time\n"
         "from nuboard._writer import Writer\n"
         "close = Writer.close\n"
-        "def slow(self, status):\n"  # a finish still busy writing when SIGTERM comes
-        "    print('closing', flush=True); time.sleep(1.0); close(self, status)\n"
+        # a finish still busy writing when SIGTERM comes
+        "def slow(self, status):\n"
+        "    print('closing', flush=True); time.sleep(1.0); close(self, "
+        "status)\n"
         "Writer.close = slow\n"
         "run = nb.init('sig', capture_env=False, system_metrics=False)\n"
         "run.add_scalar('loss', 1.0, step=0)\n"
@@ -1011,11 +1213,14 @@ def test_sigterm_during_finish_lets_it_complete(tmp_path):
         "run.finish()\n"
         "time.sleep(60)\n"
     )
-    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, text=True
+    )
     path = proc.stdout.readline().strip()  # type: ignore[union-attr]
     assert proc.stdout.readline().strip() == "closing"  # type: ignore[union-attr]
     proc.send_signal(signal.SIGTERM)
-    assert proc.wait(timeout=30) == -signal.SIGTERM  # ended right after the finish, not at 60 s
+    # ended right after the finish, not at 60 s
+    assert proc.wait(timeout=30) == -signal.SIGTERM
     meta = json.loads((Path(path) / "run.json").read_text("utf-8"))
     assert meta["status"] == "finished"
     assert RunReader(path).scalars("loss")[2].tolist() == [1.0]
@@ -1025,7 +1230,9 @@ def test_multi_gpu_run_is_compacted_when_only_rank_0_logged(monkeypatch):
     monkeypatch.setenv("WORLD_SIZE", "2")
     monkeypatch.setenv("RANK", "0")
     monkeypatch.setenv("SLURM_JOB_ID", "999")
-    run = nb.init("dist5", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "dist5", capture_env=False, system_metrics=False, capture_console=False
+    )
     run.add_scalar("loss", 1.0, step=0)
     run.finish()
     assert (run.path / "data.parquet").exists()
@@ -1038,17 +1245,24 @@ def test_resume_keeps_the_summary_of_scalars_from_earlier_sessions():
     again = nb.init("p", run_id=first.id, resume="must", capture_env=False)
     again.add_scalar("b", 2.0, step=5)
     again.finish()
-    summary = json.loads((again.path / "run.json").read_text("utf-8"))["summary"]
+    summary = json.loads((again.path / "run.json").read_text("utf-8"))[
+        "summary"
+    ]
     assert summary["a"]["last"] == 1.0
     assert summary["b"]["last"] == 2.0 and summary["b"]["step"] == 5
 
 
 def test_update_config_merges_into_run_json():
-    run = nb.init("p", config={"optim": {"lr": 0.1, "name": "sgd"}}, capture_env=False)
+    run = nb.init(
+        "p", config={"optim": {"lr": 0.1, "name": "sgd"}}, capture_env=False
+    )
     run.update_config({"optim": {"lr": 0.01}, "seed": 3})
     meta = json.loads((run.path / "run.json").read_text("utf-8"))
     assert meta["config"] == {"optim": {"lr": 0.01, "name": "sgd"}, "seed": 3}
     run.finish()
     assert run.finished
     run.update_config({"late": True})  # after finish: only Run.config changes
-    assert "late" not in json.loads((run.path / "run.json").read_text("utf-8"))["config"]
+    assert (
+        "late"
+        not in json.loads((run.path / "run.json").read_text("utf-8"))["config"]
+    )
