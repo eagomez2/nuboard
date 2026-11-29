@@ -2,19 +2,19 @@
 
 A candidate is one run at one step where every chosen scalar was logged. Each
 scalar has a direction (`min`: lower is better, `max`: higher is better), and
-the shortlist is the Pareto
-front: the steps that no other step beats on every scalar at once. A step that
-is missing one of the scalars is never ranked; it is counted as incomplete
-instead, so a run is not favored for being judged on fewer numbers.
+the shortlist is the Pareto front: the steps that no other step beats on every
+scalar at once. A step that is missing one of the scalars is never ranked; it
+is counted as incomplete instead, so a run is not favored for being judged on
+fewer numbers.
 
 A pick records the run, the step, why it was chosen and, optionally, the
 checkpoint that goes with it. The file holds
 
-    {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12", "step":
-    15000,
-                "note": "...", "metrics": {"val/acc": 0.839}, "directions":
-                {"val/acc": "max"}, "checkpoint": {"artifact": "model",
-                "version": 5}, "created": 1795079576.8}]}
+    {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12",
+                "step": 15000, "note": "...", "metrics": {"val/acc": 0.839},
+                "directions": {"val/acc": "max"},
+                "checkpoint": {"artifact": "model", "version": 5},
+                "created": 1795079576.8}]}
 
 It sits next to `directions.json`, so it can be committed to git with the
 project's other settings.

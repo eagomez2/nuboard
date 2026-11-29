@@ -332,9 +332,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         An optional `expect` maps run keys to the values the edit started from
         (`notes`, and `fields` by name). A run whose values changed since is
-        not
-        saved: the reply is a 409 with `conflicts`, its current values by key,
-        and `updated`, the runs that were saved.
+        not saved: the reply is a 409 with `conflicts`, its current values by
+        key, and `updated`, the runs that were saved.
         """
 
         if not request.headers.get("content-type", "").startswith(

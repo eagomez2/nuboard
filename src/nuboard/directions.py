@@ -4,11 +4,11 @@ The viewer guesses a direction from the name (`loss` is better lower) until
 someone saves one; a saved direction is kept here, the one place it is stored,
 so everyone viewing the folder ranks and colors the same way. The file holds
 
-    {"directions": {"train/loss": "min", "val/acc": "max", "eval/samples ›
-    pesq": "max"}}
+    {"directions": {"train/loss": "min", "val/acc": "max",
+                    "eval/samples › pesq": "max"}}
 
-A table column is stored under its table's key and the column name joined by `
-› `, so it never shares a direction with a scalar of the same name.
+A table column is stored under its table's key and the column name joined by
+` › `, so it never shares a direction with a scalar of the same name.
 """
 
 from __future__ import annotations

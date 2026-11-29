@@ -4,10 +4,9 @@ A waveform figure is stored as one media item: its WAV, then each signal as
 little-endian float32 (see `waveform_bytes` in `_media.py`). A bundle is a zip
 of the same data in open formats:
 
-    audio.wav               the audio, as logged (16-bit PCM)
-    signals/<name>.npy      one float32 array per signal, one value per audio
-    sample metadata.json           sample rate, signal names and files, range,
-    regions, ...
+    audio.wav           the audio, as logged (16-bit PCM)
+    signals/<name>.npy  one float32 array per signal, a value per sample
+    metadata.json       sample rate, signal names and files, range, regions
 
 The viewer builds the same bundle in the browser (`waveformBundle` in
 `frontend/src/lib/waveform.ts`). Writing needs the standard library only;
