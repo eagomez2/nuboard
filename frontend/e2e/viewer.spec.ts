@@ -28,7 +28,25 @@ test('saved queries are renamed, reordered and taken from examples in Manage que
   await expect(dlg.getByLabel('Name').first()).toHaveValue('Crashed');
   await dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Add to mine' }).click();
   await expect(dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Added' })).toBeDisabled();
-  await dlg.getByRole('button', { name: 'Move Still running up' }).click();
+  // drag the new row above the first one by its grip
+  const grip = dlg.getByRole('button', { name: 'Move Still running', exact: true });
+  const first = dlg.locator('[data-reorder="0"]');
+  const g = (await grip.boundingBox())!;
+  const f = (await first.boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2, f.y + 4, { steps: 5 });
+  await page.mouse.up();
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Still running');
+  // and back down and up again with the keyboard
+  await dlg.getByRole('button', { name: 'Move Still running', exact: true }).press('ArrowDown');
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Crashed');
+  await dlg.getByRole('button', { name: 'Move Still running', exact: true }).press('ArrowUp');
+  // the examples come a page at a time
+  await expect(dlg.locator('.ex')).toHaveCount(4);
+  await dlg.getByRole('button', { name: 'Next examples' }).click();
+  await expect(dlg.getByText('5–8 of 10')).toBeVisible();
+  await expect(dlg.getByRole('link', { name: 'query language' })).toHaveAttribute('href', /reference\/query\/$/);
   await dlg.getByLabel('Name').first().fill('Live now');
   // a query that does not parse is refused with its name, and nothing is written
   await dlg.getByLabel('Query').nth(1).fill('where = 1');

@@ -3,6 +3,8 @@
   import { api } from '../lib/api';
   import { confirmAction } from '../lib/dialog.svelte';
   import { EXAMPLES, type SavedQuery } from '../lib/queries';
+  import { DOCS_URL } from '../lib/brand';
+  import { moveItem, Reorder } from '../lib/reorder.svelte';
 
   // Manage the saved queries of the query bar: rename, edit, reorder and delete them, and add
   // examples. Opened from the bar's ▾ menu; nothing is written until Save, which sends the whole
@@ -74,16 +76,15 @@
     }
   }
 
-  function move(i: number, by: number) {
-    const j = i + by;
-    if (j < 0 || j >= rows.length) return;
-    const [row] = rows.splice(i, 1);
-    rows.splice(j, 0, row);
-    // keep the focus on the moved row's button, so ↑ ↓ can be pressed again
-    queueMicrotask(() =>
-      list?.querySelector<HTMLButtonElement>(`[data-row="${j}"] .${by < 0 ? 'up' : 'down'}`)?.focus(),
-    );
-  }
+  // drag a row by its grip to move it (or focus the grip and press ↑ ↓)
+  const order = new Reorder({ length: () => rows.length, move: (from, to) => moveItem(rows, from, to) });
+
+  // the examples, a page at a time, so the dialog stays short
+  const PAGE = 4;
+  const pages = Math.ceil(EXAMPLES.length / PAGE);
+  let page = $state(0);
+  const shown = $derived(EXAMPLES.slice(page * PAGE, page * PAGE + PAGE));
+  const QUERY_DOCS = `${DOCS_URL}reference/query/`;
 
   async function add(q: SavedQuery = { name: '', query: '' }) {
     rows.push({ ...q });
@@ -122,25 +123,15 @@
 
     <div class="rows" bind:this={list}>
       {#each rows as q, i (i)}
-        <div class="row" data-row={i}>
-          <span class="moves">
-            <button
-              type="button"
-              class="btn btn-ghost mv up"
-              aria-label="Move {q.name || 'this query'} up"
-              title="Move up"
-              disabled={i === 0}
-              onclick={() => move(i, -1)}><Icon name="chevron" size={12} /></button
-            >
-            <button
-              type="button"
-              class="btn btn-ghost mv down"
-              aria-label="Move {q.name || 'this query'} down"
-              title="Move down"
-              disabled={i === rows.length - 1}
-              onclick={() => move(i, 1)}><Icon name="chevron" size={12} /></button
-            >
-          </span>
+        <div class={['row', order.rowClass(i)]} data-row={i} data-reorder={i}>
+          <button
+            type="button"
+            class="reorder-grip"
+            title="Drag to reorder (or ↑ ↓)"
+            aria-label="Move {q.name || q.query || 'this query'}"
+            disabled={rows.length < 2}
+            {...order.grip(i)}><Icon name="grip" size={14} /></button
+          >
           <input class="input" bind:value={q.name} placeholder={q.query.trim() || 'Name'} aria-label="Name" />
           <input
             class="input mono"
@@ -169,13 +160,37 @@
     </div>
     {#if error}<p class="err" role="alert">{error}</p>{/if}
 
-    <h3>Examples</h3>
+    <div class="exbar">
+      <h3>Examples</h3>
+      <span class="grow"></span>
+      <span class="faint pageof"
+        >{page * PAGE + 1}–{Math.min(EXAMPLES.length, page * PAGE + PAGE)} of {EXAMPLES.length}</span
+      >
+      <button
+        type="button"
+        class="btn btn-ghost pg prev"
+        aria-label="Previous examples"
+        title="Previous"
+        disabled={page === 0}
+        onclick={() => page--}><Icon name="chevron" size={14} /></button
+      >
+      <button
+        type="button"
+        class="btn btn-ghost pg"
+        aria-label="Next examples"
+        title="Next"
+        disabled={page >= pages - 1}
+        onclick={() => page++}><Icon name="chevron" size={14} /></button
+      >
+    </div>
     <p class="faint lead">
       Useful expressions to start from. Change the names (<span class="mono">train/loss</span>,
-      <span class="mono">config.lr</span>, <span class="mono">sweep</span>) to the ones in your runs.
+      <span class="mono">config.lr</span>, <span class="mono">sweep</span>) to the ones in your runs. The
+      <a href={QUERY_DOCS} target="_blank" rel="noopener noreferrer">query language</a> page of the docs has every field and
+      operator.
     </p>
     <div class="examples">
-      {#each EXAMPLES as ex (ex.name)}
+      {#each shown as ex (ex.name)}
         <div class="ex">
           <div class="exhead">
             <strong>{ex.name}</strong>
@@ -250,18 +265,83 @@
     gap: 6px;
     align-items: center;
   }
-  .moves {
-    display: flex;
-    flex-direction: column;
+  .lead a {
+    color: var(--accent);
   }
-  .mv {
-    height: 16px;
+  .reorder-grip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     width: 22px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 5px;
+    background: none;
+    color: var(--faint);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .reorder-grip:hover:not(:disabled),
+  .reorder-grip:focus-visible {
+    color: var(--text);
+    background: var(--panel-2);
+  }
+  .reorder-grip:active {
+    cursor: grabbing;
+  }
+  .reorder-grip:disabled {
+    cursor: default;
+    opacity: 0.35;
+  }
+  .row {
+    position: relative;
+  }
+  .row:global(.reorder-dragged) {
+    opacity: 0.55;
+  }
+  .row:global(.drop-before)::before,
+  .row:global(.drop-after)::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .row:global(.drop-before)::before {
+    top: -4px;
+  }
+  .row:global(.drop-after)::after {
+    bottom: -4px;
+  }
+  .exbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 22px;
+  }
+  .exbar h3 {
+    margin: 0;
+  }
+  .pageof {
+    font-size: 12.5px;
+    margin-right: 4px;
+  }
+  .pg {
+    width: 30px;
+    height: 28px;
     padding: 0;
     justify-content: center;
   }
-  .mv.up :global(svg) {
-    transform: rotate(180deg);
+  .pg :global(svg) {
+    transform: rotate(-90deg);
+  }
+  .pg.prev :global(svg) {
+    transform: rotate(90deg);
   }
   .del {
     width: 30px;
@@ -329,7 +409,7 @@
       grid-template-columns: auto minmax(0, 1fr) auto;
       grid-template-areas: 'mv name del' 'mv query query';
     }
-    .moves {
+    .reorder-grip {
       grid-area: mv;
     }
     .row input:not(.mono) {

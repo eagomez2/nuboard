@@ -7,9 +7,10 @@ at 79 columns, and two fixes from an audit. No new dependencies; run folders,
 `queries.json` and the public Python API are unchanged.
 
 - **Manage saved queries.** The query bar's **▾** menu has **Manage
-  queries…**: rename, edit, reorder and remove saved queries in one dialog,
-  and start from examples of useful expressions (**Use** puts one in the bar,
-  **Add to mine** saves it). Every query is checked on **Save**, and one that
+  queries…**: rename, edit and remove saved queries in one dialog, drag
+  them into the order the menu shows, and start from examples of useful
+  expressions, a page at a time (**Use** puts one in the bar, **Add to
+  mine** saves it), with a link to the query language docs. Every query is checked on **Save**, and one that
   does not parse is refused with its name. `POST /api/queries` takes
   `{"replace": [...]}` for this.
 - **Queries can start with `not`.** `not eval/acc exists` was refused
