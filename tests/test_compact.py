@@ -32,7 +32,8 @@ def test_parquet_matches_logs_and_has_row_group_map():
     groups = json.loads(pf.schema_arrow.metadata[b"row_groups"])
     assert set(groups) == {"loss", "lr"}
     assert pf.num_row_groups == sum(len(v) for v in groups.values())
-    assert groups["loss"][0][1] == 20_000 and len(groups["loss"]) >= 2  # zoom levels
+    # zoom levels
+    assert groups["loss"][0][1] == 20_000 and len(groups["loss"]) >= 2
     fresh = RunReader(run.path)
     assert fresh.parquet is not None
     from_pq = fresh.scalars("loss")
@@ -64,11 +65,14 @@ def test_one_metric_read_is_fast():
 
 def test_stale_parquet_is_ignored_after_resume():
     run = make_run(100)
-    again = nb.init("p", run_id=run.id, resume="must", capture_env=False, compact=False)
+    again = nb.init(
+        "p", run_id=run.id, resume="must", capture_env=False, compact=False
+    )
     again.add_scalar({"loss": -1.0}, step=100)
     again.finish()
     reader = RunReader(run.path)
-    assert reader.parquet is None  # logs grew: compacted data no longer covers them
+    # logs grew: compacted data no longer covers them
+    assert reader.parquet is None
     assert reader.scalars("loss")[2][-1] == -1.0
     compact_run(run.path)
     assert RunReader(run.path).parquet is not None
@@ -87,7 +91,8 @@ def test_million_points_read_quickly():
     data = reader.all_scalars()
     elapsed = time.perf_counter() - t0
     assert sum(len(v[0]) for v in data.values()) == 1_000_000
-    assert elapsed < 0.5, elapsed  # target is 0.1 s on a laptop; CI machines vary
+    # target is 0.1 s on a laptop; CI machines vary
+    assert elapsed < 0.5, elapsed
 
 
 def test_compaction_retries_while_the_old_file_is_in_use(monkeypatch):
@@ -96,7 +101,9 @@ def test_compaction_retries_while_the_old_file_is_in_use(monkeypatch):
     from nuboard import _fs
     from nuboard.compact import compact_run
 
-    run = nb.init("busy", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "busy", capture_env=False, system_metrics=False, capture_console=False
+    )
     run.add_scalar("loss", 1.0, step=0)
     run.finish()
     real, calls = os.replace, {"n": 0}
@@ -125,11 +132,15 @@ def test_parquet_reads_leave_no_file_open():
 
     import os
 
-    run = nb.init("open", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "open", capture_env=False, system_metrics=False, capture_console=False
+    )
     run.add_scalar("loss", 1.0, step=0)
     run.finish()
     reader = RunReader(run.path)
-    assert reader.parquet is not None and reader.scalars("loss")[2].tolist() == [1.0]
+    assert reader.parquet is not None and reader.scalars("loss")[
+        2
+    ].tolist() == [1.0]
     target = str(run.path / "data.parquet")
     fds = []
 
@@ -145,7 +156,9 @@ def test_parquet_reads_leave_no_file_open():
 def test_zoom_levels_are_cached_until_the_file_changes():
     from nuboard.reader import _LEVELS
 
-    run = nb.init("cache", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "cache", capture_env=False, system_metrics=False, capture_console=False
+    )
 
     for i in range(50):
         run.add_scalar("loss", float(i), step=i)
@@ -165,35 +178,47 @@ def test_zoom_levels_are_cached_until_the_file_changes():
     assert _LEVELS.size <= _LEVELS.budget
 
 
-def test_bytes_written_while_compacting_are_not_counted_as_covered(monkeypatch):
+def test_bytes_written_while_compacting_are_not_counted_as_covered(
+    monkeypatch,
+):
     from array import array
 
     from nuboard import _format as fmt
 
-    run = nb.init("race", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "race", capture_env=False, system_metrics=False, capture_console=False
+    )
     run.add_scalar("loss", 1.0, step=0)
     run.finish()
     log = next(run.path.glob("events.*.log"))
     decode = RunReader._read_logs
 
-    def decode_then_write(self):  # the run writes one more frame during compaction
+    # the run writes one more frame during compaction
+    def decode_then_write(self):
         decode(self)
 
         with open(log, "ab") as f:
             f.write(fmt.name_frame(99, "late"))
             ids, steps = array("I", [99]), array("q", [1])
-            f.write(fmt.scalars_frame(ids, steps, array("d", [0.0]), array("d", [2.0])))
+            f.write(
+                fmt.scalars_frame(
+                    ids, steps, array("d", [0.0]), array("d", [2.0])
+                )
+            )
 
     monkeypatch.setattr(RunReader, "_read_logs", decode_then_write)
     compact_run(run.path)
     monkeypatch.undo()
     reader = RunReader(run.path)
-    assert reader.parquet is None  # the logs are longer than what the file covers
+    # the logs are longer than what the file covers
+    assert reader.parquet is None
     assert list(reader.scalars("late")[2]) == [2.0]
 
 
 def test_scalars_are_yours_to_change_also_when_compacted():
-    run = nb.init("own", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "own", capture_env=False, system_metrics=False, capture_console=False
+    )
 
     for i in range(5):
         run.add_scalar("loss", float(i), step=i)
@@ -202,7 +227,8 @@ def test_scalars_are_yours_to_change_also_when_compacted():
     live = RunReader(run.path)
     _, _, v = live.scalars("loss")
     v *= 2  # from the logs
-    assert list(live.scalars("loss")[2]) == [0.0, 1.0, 2.0, 3.0, 4.0]  # the cache is untouched
+    # the cache is untouched
+    assert list(live.scalars("loss")[2]) == [0.0, 1.0, 2.0, 3.0, 4.0]
     run.finish()
     reader = RunReader(run.path)
     assert reader.parquet is not None

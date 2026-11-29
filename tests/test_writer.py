@@ -1,4 +1,4 @@
-"""The background writer: flush really waits, failed batches, values taken at the call."""
+"""The background writer: flush waits, failed batches, call values."""
 
 from __future__ import annotations
 
@@ -9,7 +9,11 @@ import nuboard as nb
 from nuboard._writer import Writer
 from nuboard.reader import RunReader
 
-QUIET = {"capture_env": False, "system_metrics": False, "capture_console": False}
+QUIET = {
+    "capture_env": False,
+    "system_metrics": False,
+    "capture_console": False,
+}
 
 
 def test_flush_waits_for_the_batch_being_written():
@@ -104,12 +108,15 @@ def test_a_write_cut_short_leaves_no_torn_frame(tmp_path):
     writer._f = real
     writer.close("finished")
     reader = RunReader(tmp_path)
-    assert list(reader.scalars("loss")[0]) == [0, 2]  # step 2 is read past the failed write
+    # step 2 is read past the failed write
+    assert list(reader.scalars("loss")[0]) == [0, 2]
     assert list(reader.scalars("acc")[2]) == [0.7]
     assert next(iter(reader.logs.values())).end is not None
 
 
-def test_a_media_item_that_cannot_be_stored_drops_only_itself(tmp_path, monkeypatch):
+def test_a_media_item_that_cannot_be_stored_drops_only_itself(
+    tmp_path, monkeypatch
+):
     writer = Writer(tmp_path, 0, 0, flush_interval=60)
 
     def full(data):

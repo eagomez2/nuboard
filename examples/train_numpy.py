@@ -15,7 +15,9 @@ import numpy as np
 import nuboard as nb
 
 
-def make_data(rng: np.random.Generator, n: int = 4000, d: int = 20, k: int = 5):
+def make_data(
+    rng: np.random.Generator, n: int = 4000, d: int = 20, k: int = 5
+):
     """Make a synthetic classification dataset of Gaussian clusters.
 
     Args:
@@ -51,12 +53,14 @@ def softmax(z: np.ndarray) -> np.ndarray:
 def train(lr: float, seed: int, epochs: int = 30, batch: int = 64) -> None:
     """Train softmax regression with minibatch SGD and log it as one run.
 
-    Logs the training loss and gradient norm every step, the validation loss and
-    accuracy every epoch, and an image of the weights every 10 epochs and at the end.
+    Logs the training loss and gradient norm every step, the validation loss
+    and accuracy every epoch, and an image of the weights every 10 epochs and
+    at the end.
 
     Args:
         lr: Learning rate.
-        seed: Seed for the weight init and batch order (the data is always the same).
+        seed: Seed for the weight init and batch order (the data is always the
+            same).
         epochs: Number of passes over the training set.
         batch: Minibatch size.
     """
@@ -73,7 +77,10 @@ def train(lr: float, seed: int, epochs: int = 30, batch: int = 64) -> None:
     }
 
     with nb.init(
-        "numpy-sweep", run_name=f"lr{lr:g}-s{seed}", config=config, tags=["example", "sweep"]
+        "numpy-sweep",
+        run_name=f"lr{lr:g}-s{seed}",
+        config=config,
+        tags=["example", "sweep"],
     ) as run:
         step = 0
 
@@ -88,14 +95,20 @@ def train(lr: float, seed: int, epochs: int = 30, batch: int = 64) -> None:
                 grad = xtr[idx].T @ p / len(idx)
                 w -= lr * grad
                 run.add_scalar(
-                    {"train/loss": loss, "train/grad_norm": np.linalg.norm(grad)}, step=step
+                    {
+                        "train/loss": loss,
+                        "train/grad_norm": np.linalg.norm(grad),
+                    },
+                    step=step,
                 )
                 step += 1
 
             pv = softmax(xva @ w)
             run.add_scalar(
                 {
-                    "val/loss": -np.log(pv[np.arange(len(yva)), yva] + 1e-12).mean(),
+                    "val/loss": -np.log(
+                        pv[np.arange(len(yva)), yva] + 1e-12
+                    ).mean(),
                     "val/acc": (pv.argmax(1) == yva).mean(),
                     "epoch": epoch,
                 },
@@ -105,7 +118,9 @@ def train(lr: float, seed: int, epochs: int = 30, batch: int = 64) -> None:
             # A tiny image: the weight matrix, scaled to [0, 1].
             if epoch % 10 == 0 or epoch == epochs - 1:
                 img = (w - w.min()) / (np.ptp(w) + 1e-12)
-                run.add_image("weights", np.kron(img, np.ones((8, 8))), step=step)
+                run.add_image(
+                    "weights", np.kron(img, np.ones((8, 8))), step=step
+                )
 
 
 if __name__ == "__main__":

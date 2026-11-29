@@ -5,12 +5,12 @@ buffers, and both are decoded here without TensorFlow, TensorBoard or protobuf.
 Logs written by TensorFlow 1 and 2, PyTorch's `SummaryWriter` and tensorboardX
 are understood.
 
-Each folder holding event files becomes one run, named after its path relative to
-the log folder. Scalars, images, videos (GIFs from `add_video`), audio, text,
-PR curves, histograms, meshes (as point clouds) and hyperparameters (the HParams
-plugin) are imported; graphs, embeddings and other plugins are counted and
-skipped. A folder that holds only `add_hparams` output (PyTorch writes
-it to a timestamped sub-folder) is merged into its parent run.
+Each folder holding event files becomes one run, named after its path relative
+to the log folder. Scalars, images, videos (GIFs from `add_video`), audio,
+text, PR curves, histograms, meshes (as point clouds) and hyperparameters (the
+HParams plugin) are imported; graphs, embeddings and other plugins are counted
+and skipped. A folder that holds only `add_hparams` output (PyTorch writes it
+to a timestamped sub-folder) is merged into its parent run.
 
 Example:
     >>> from nuboard.tensorboard import import_logdir
@@ -56,7 +56,7 @@ _DT_BFLOAT16 = 14
 
 
 def _varint(buf: bytes, pos: int) -> tuple[int, int]:
-    """Decode a base-128 varint at `pos`; return its value and the next position."""
+    """Decode a base-128 varint at `pos`; return it and the next pos."""
     result = shift = 0
 
     while True:
@@ -115,7 +115,8 @@ def _float(raw: bytes) -> float:
     return struct.unpack("<f", raw)[0]
 
 
-# -- TensorBoard messages ------------------------------------------------------
+# -- TensorBoard messages
+# ------------------------------------------------------
 
 
 @dataclass
@@ -124,7 +125,8 @@ class TBValue:
 
     Attributes:
         tag: The value's tag, such as `train/loss`.
-        plugin: Plugin name from the value's metadata, or `""` when it has none.
+        plugin: Plugin name from the value's metadata, or `""` when it has
+            none.
         plugin_content: Plugin-specific metadata bytes (used by HParams).
         kind: `"scalar"`, `"image"`, `"audio"`, `"histograms"`, `"tensor"` or
             `"other"`.
@@ -185,10 +187,13 @@ def _tensor(buf: bytes) -> tuple[int, list[int], list[Any]]:
             width, fmt = (4, "<f") if number == 5 else (8, "<d")
 
             if wire == 2:  # packed
-                values.extend(struct.unpack(f"<{len(value) // width}{fmt[1]}", value))
+                values.extend(
+                    struct.unpack(f"<{len(value) // width}{fmt[1]}", value)
+                )
             else:
                 values.append(struct.unpack(fmt, value)[0])
-        elif number in (7, 10, 11, 13):  # int_val, int64_val, bool_val, half_val
+        # int_val, int64_val, bool_val, half_val
+        elif number in (7, 10, 11, 13):
             if wire == 2:
                 pos, items = 0, []
 
@@ -199,19 +204,28 @@ def _tensor(buf: bytes) -> tuple[int, list[int], list[Any]]:
                 items = [value]
 
             if number == 13:  # float16 bits
-                values.extend(struct.unpack("<e", struct.pack("<H", v & 0xFFFF))[0] for v in items)
+                values.extend(
+                    struct.unpack("<e", struct.pack("<H", v & 0xFFFF))[0]
+                    for v in items
+                )
             elif number == 11:
                 values.extend(bool(v) for v in items)
-            else:  # negative int32 values are sign-extended to 64 bits on the wire
+            # negative int32 values are sign-extended to 64 bits on the wire
+            else:
                 values.extend(_signed(v) for v in items)
 
     if content and dtype in _DTYPES:
         fmt = _DTYPES[dtype]
         count = len(content) // struct.calcsize(fmt)
-        values = list(struct.unpack(f"<{count}{fmt}", content[: count * struct.calcsize(fmt)]))
+        values = list(
+            struct.unpack(
+                f"<{count}{fmt}", content[: count * struct.calcsize(fmt)]
+            )
+        )
     elif content and dtype == _DT_BFLOAT16:
         values = [
-            struct.unpack("<f", b"\0\0" + content[i : i + 2])[0] for i in range(0, len(content), 2)
+            struct.unpack("<f", b"\0\0" + content[i : i + 2])[0]
+            for i in range(0, len(content), 2)
         ]
 
     return dtype, shape, values
@@ -243,7 +257,8 @@ def _summary_value(buf: bytes) -> TBValue:
     for number, _, value in _fields(buf):
         if number == 1:
             out.tag = value.decode("utf-8", "replace")
-        elif number == 7 and not out.tag:  # node_name, used by very old writers
+        # node_name, used by very old writers
+        elif number == 7 and not out.tag:
             out.tag = value.decode("utf-8", "replace")
         elif number == 2:
             out.kind, out.scalar = "scalar", _float(value)
@@ -284,7 +299,9 @@ def _event(buf: bytes) -> TBEvent:
         elif number == 2:
             out.step = _signed(value)
         elif number == 5:  # Summary
-            out.values = [_summary_value(v) for k, _, v in _fields(value) if k == 1]
+            out.values = [
+                _summary_value(v) for k, _, v in _fields(value) if k == 1
+            ]
 
     return out
 
@@ -292,9 +309,9 @@ def _event(buf: bytes) -> TBEvent:
 def read_records(path: str | os.PathLike[str]) -> Iterator[bytes]:
     """Yield the payload of each record in a TFRecord file.
 
-    Each record is a little-endian uint64 length, a 4-byte CRC of the length, the
-    payload and a 4-byte CRC of the payload. CRCs are not verified; a truncated
-    record at the end (a writer that was killed) ends the file.
+    Each record is a little-endian uint64 length, a 4-byte CRC of the length,
+    the payload and a 4-byte CRC of the payload. CRCs are not verified; a
+    truncated record at the end (a writer that was killed) ends the file.
 
     Args:
         path: The TFRecord file.
@@ -345,7 +362,11 @@ def _proto_value(buf: bytes) -> Any:
 
         if number == 2:
             number_value = _double(value)
-            return int(number_value) if number_value.is_integer() else number_value
+            return (
+                int(number_value)
+                if number_value.is_integer()
+                else number_value
+            )
 
         if number == 3:
             return value.decode("utf-8", "replace")
@@ -393,7 +414,8 @@ def parse_hparams(content: bytes) -> dict[str, Any]:
     return params
 
 
-# -- import --------------------------------------------------------------------
+# -- import
+# --------------------------------------------------------------------
 
 
 @dataclass
@@ -430,8 +452,8 @@ def find_event_dirs(logdir: str | os.PathLike[str]) -> dict[Path, list[Path]]:
         logdir: The TensorBoard log folder (what `tensorboard --logdir` takes).
 
     Returns:
-        Each folder mapped to its event files, sorted by name (which sorts them by
-        creation time). Folders are in sorted order.
+        Each folder mapped to its event files, sorted by name (which sorts them
+        by creation time). Folders are in sorted order.
     """
     found: dict[Path, list[Path]] = {}
 
@@ -446,30 +468,46 @@ def find_event_dirs(logdir: str | os.PathLike[str]) -> dict[Path, list[Path]]:
 
 
 def _is_hparams_only(files: list[Path]) -> bool:
-    """Return True if the files hold HParams session info and no media or text."""
+    """Return True if the files hold HParams info and no media or text."""
     has_session = False
 
     for path in files:
         for event in read_events(path):
             for v in event.values:
                 if v.plugin == "hparams":
-                    has_session = has_session or bool(parse_hparams(v.plugin_content))
-                elif v.kind in ("image", "audio") or v.plugin in ("images", "audio", "text"):
+                    has_session = has_session or bool(
+                        parse_hparams(v.plugin_content)
+                    )
+                elif v.kind in ("image", "audio") or v.plugin in (
+                    "images",
+                    "audio",
+                    "text",
+                ):
                     return False
 
     return has_session
 
 
-def _scan(files: list[Path]) -> tuple[float | None, float | None, dict[str, Any]]:
-    """Return the first and last wall time and the hyperparameters of event files."""
+def _scan(
+    files: list[Path],
+) -> tuple[float | None, float | None, dict[str, Any]]:
+    """Return the first and last wall time and hparams of event files."""
     first = last = None
     hparams: dict[str, Any] = {}
 
     for path in files:
         for event in read_events(path):
             if event.wall_time:
-                first = event.wall_time if first is None else min(first, event.wall_time)
-                last = event.wall_time if last is None else max(last, event.wall_time)
+                first = (
+                    event.wall_time
+                    if first is None
+                    else min(first, event.wall_time)
+                )
+                last = (
+                    event.wall_time
+                    if last is None
+                    else max(last, event.wall_time)
+                )
 
             for v in event.values:
                 if v.plugin == "hparams":
@@ -484,16 +522,19 @@ def _strings(values: list[Any]) -> list[bytes]:
 
 
 def _rows(shape: list[int], values: list[Any]) -> list[list[Any]]:
-    """Return the rows of three of a mesh tensor (`[batch, n, 3]`), from its first batch item."""
+    """Return the rows of three of a mesh tensor's first batch item."""
     n = shape[-2] if len(shape) >= 2 else len(values) // 3
     return [list(values[i * 3 : i * 3 + 3]) for i in range(n)]
 
 
-def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") -> None:
-    """Log the contents of event files into `run`, counting what was imported."""
+def _write(
+    run: Run, files: list[Path], result: ImportResult, prefix: str = ""
+) -> None:
+    """Log the contents of event files into `run`, counting them."""
 
     for path in files:
-        plugins: dict[str, str] = {}  # TF2 writes a tag's metadata only with its first value
+        # TF2 writes a tag's metadata only with its first value
+        plugins: dict[str, str] = {}
 
         for event in read_events(path):
             scalars: dict[str, float] = {}
@@ -510,8 +551,13 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
 
                 if v.kind == "scalar" and v.scalar is not None:
                     scalars[tag] = v.scalar
-                elif v.kind == "image" and v.image and v.image[:6] in (b"GIF87a", b"GIF89a"):
-                    run.add_video(tag, v.image, step, time=t)  # add_video writes an animated GIF
+                elif (
+                    v.kind == "image"
+                    and v.image
+                    and v.image[:6] in (b"GIF87a", b"GIF89a")
+                ):
+                    # add_video writes an animated GIF
+                    run.add_video(tag, v.image, step, time=t)
                     result.media += 1
                 elif v.kind == "image" and v.image:
                     run.add_image(tag, v.image, step, time=t)
@@ -519,14 +565,23 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
                 elif v.kind == "audio" and v.audio:
                     run.add_audio(tag, v.audio, step, time=t)
                     result.media += 1
-                elif v.kind == "histograms" and v.histogram and v.histogram["bucket"]:
-                    # bucket i holds values in (limit[i-1], limit[i]]; the first starts at min
+                elif (
+                    v.kind == "histograms"
+                    and v.histogram
+                    and v.histogram["bucket"]
+                ):
+                    # bucket i holds values in (limit[i-1], limit[i]]; the
+                    # first starts at min
                     h = v.histogram
                     limits, counts = h["bucket_limit"], h["bucket"]
                     lefts = [h.get("min", limits[0]), *limits[:-1]]
                     num = h.get("num") or 0.0
                     mean = h["sum"] / num if num and "sum" in h else None
-                    var = h["sum_squares"] / num - mean**2 if mean is not None else None
+                    var = (
+                        h["sum_squares"] / num - mean**2
+                        if mean is not None
+                        else None
+                    )
                     stats = {
                         "min": h.get("min"),
                         "max": h.get("max"),
@@ -536,8 +591,8 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
                     run._put_media(
                         tag,
                         step,
-                        lambda a=lefts, b=limits, c=counts, s=stats: histogram_from_buckets(
-                            a, b, c, s
+                        lambda a=lefts, b=limits, c=counts, s=stats: (
+                            histogram_from_buckets(a, b, c, s)
                         ),
                         {"kind": "histogram"},
                         t,
@@ -549,43 +604,74 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
                     if plugin == "hparams":
                         continue
 
-                    if plugin == "mesh":  # `<name>_VERTEX`, `_FACE` and `_COLOR` in one summary
+                    # `<name>_VERTEX`, `_FACE` and `_COLOR` in one summary
+                    if plugin == "mesh":
                         name, _, part = tag.rpartition("_")
-                        meshes.setdefault(name or tag, {})[part] = (shape, values)
+                        meshes.setdefault(name or tag, {})[part] = (
+                            shape,
+                            values,
+                        )
                         continue
 
-                    if plugin == "images":  # [width, height, image, image, ...]
+                    # [width, height, image, image, ...]
+                    if plugin == "images":
                         images = _strings(values)[2:]
 
                         for i, image in enumerate(images):
                             run.add_image(
-                                tag if len(images) == 1 else f"{tag}/{i}", image, step, time=t
+                                tag if len(images) == 1 else f"{tag}/{i}",
+                                image,
+                                step,
+                                time=t,
                             )
 
                         result.media += len(images)
-                    elif plugin == "audio":  # [[audio, label], ...] or [audio, ...]
-                        clips = _strings(values)[:: 2 if len(shape) == 2 and shape[1] == 2 else 1]
+                    # [[audio, label], ...] or [audio, ...]
+                    elif plugin == "audio":
+                        clips = _strings(values)[
+                            :: 2 if len(shape) == 2 and shape[1] == 2 else 1
+                        ]
 
                         for i, clip in enumerate(clips):
                             run.add_audio(
-                                tag if len(clips) == 1 else f"{tag}/{i}", clip, step, time=t
+                                tag if len(clips) == 1 else f"{tag}/{i}",
+                                clip,
+                                step,
+                                time=t,
                             )
 
                         result.media += len(clips)
-                    elif plugin == "pr_curves" and len(shape) == 2 and shape[0] == 6:
-                        # rows: TP, FP, TN, FN, precision, recall; one column per threshold
+                    elif (
+                        plugin == "pr_curves"
+                        and len(shape) == 2
+                        and shape[0] == 6
+                    ):
+                        # rows: TP, FP, TN, FN, precision, recall; one column
+                        # per threshold
                         n = shape[1]
                         rows = [values[i * n : (i + 1) * n] for i in range(6)]
                         names = ("tp", "fp", "tn", "fn", "precision", "recall")
                         counts = dict(zip(names, rows, strict=True))
                         run._put_media(
-                            tag, step, lambda c=counts: pr_curve_json(c), {"kind": "pr"}, t
+                            tag,
+                            step,
+                            lambda c=counts: pr_curve_json(c),
+                            {"kind": "pr"},
+                            t,
                         )
                         result.media += 1
-                    elif plugin == "histograms" and len(shape) == 2 and shape[1] == 3:
+                    elif (
+                        plugin == "histograms"
+                        and len(shape) == 2
+                        and shape[1] == 3
+                    ):
                         # one row per bucket: left edge, right edge, count
-                        rows = [values[i * 3 : i * 3 + 3] for i in range(shape[0])]
-                        lefts, rights, counts = (list(map(float, c)) for c in zip(*rows))
+                        rows = [
+                            values[i * 3 : i * 3 + 3] for i in range(shape[0])
+                        ]
+                        lefts, rights, counts = (
+                            list(map(float, c)) for c in zip(*rows)
+                        )
                         used = [r for r in rows if r[2] > 0]
                         stats = {
                             "min": min((r[0] for r in used), default=None),
@@ -594,19 +680,25 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
                         run._put_media(
                             tag,
                             step,
-                            lambda a=lefts, b=rights, c=counts, s=stats: histogram_from_buckets(
-                                a, b, c, s
+                            lambda a=lefts, b=rights, c=counts, s=stats: (
+                                histogram_from_buckets(a, b, c, s)
                             ),
                             {"kind": "histogram"},
                             t,
                         )
                         result.media += 1
                     elif plugin == "text" or dtype == _DT_STRING:
-                        text = "\n".join(s.decode("utf-8", "replace") for s in _strings(values))
-                        key = tag.removesuffix("/text_summary")  # PyTorch, tensorboardX
+                        text = "\n".join(
+                            s.decode("utf-8", "replace")
+                            for s in _strings(values)
+                        )
+                        # PyTorch, tensorboardX
+                        key = tag.removesuffix("/text_summary")
                         run.add_text(key, text, step, time=t)
                         result.media += 1
-                    elif len(values) == 1 and isinstance(values[0], (int, float)):
+                    elif len(values) == 1 and isinstance(
+                        values[0], (int, float)
+                    ):
                         scalars[tag] = float(values[0])
                     else:
                         result.ignored[plugin or "tensor"] += 1
@@ -626,7 +718,9 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
                     name,
                     points,
                     step,
-                    colors=colors if colors and len(colors) == len(points) else None,
+                    colors=colors
+                    if colors and len(colors) == len(points)
+                    else None,
                     time=t,
                 )
                 result.media += 1
@@ -637,7 +731,7 @@ def _write(run: Run, files: list[Path], result: ImportResult, prefix: str = "") 
 
 
 def _run_id(source: Path, started: float) -> str:
-    """Return a stable run id, so importing the same folder twice is detected."""
+    """Return a stable run id, so a repeated import is detected."""
     digest = hashlib.sha1(str(source.resolve()).encode()).hexdigest()[:8]
     stamp = datetime.fromtimestamp(started).strftime("%Y%m%dT%H%M")
     return f"{stamp}-{digest}"
@@ -652,16 +746,17 @@ def import_logdir(
 ) -> list[ImportResult]:
     """Import every TensorBoard run under `logdir` into a project.
 
-    Each folder holding event files becomes a run named after its path relative to
-    `logdir` (for example `lr0.01/train`), with its parent path as the run's
-    group. Wall times, steps and hyperparameters are kept, and the run is marked
-    finished at its last event. Importing the same folder again skips it.
+    Each folder holding event files becomes a run named after its path relative
+    to `logdir` (for example `lr0.01/train`), with its parent path as the run's
+    group. Wall times, steps and hyperparameters are kept, and the run is
+    marked finished at its last event. Importing the same folder again skips
+    it.
 
     Args:
         logdir: The TensorBoard log folder, or a single run folder.
         project: Project to import into. Defaults to the name of `logdir`.
-        dir: Root folder for projects, as in `init`. Defaults to `$NUBOARD_DIR` or
-            `./experiments`.
+        dir: Root folder for projects, as in `init`. Defaults to `$NUBOARD_DIR`
+            or `./experiments`.
         tags: Tags for the new runs. Defaults to `["tensorboard"]`.
 
     Returns:
@@ -678,16 +773,23 @@ def import_logdir(
     found = find_event_dirs(root)
 
     if not found:
-        raise FileNotFoundError(f"no TensorBoard event files (*tfevents*) under {root}")
+        raise FileNotFoundError(
+            f"no TensorBoard event files (*tfevents*) under {root}"
+        )
 
     project = project or root.resolve().name
     tags = ["tensorboard"] if tags is None else tags
 
-    # PyTorch's add_hparams writes to a sub-folder of the run; fold it into the run
+    # PyTorch's add_hparams writes to a sub-folder of the run; fold it into the
+    # run
     merged: dict[Path, list[Path]] = {}
 
     for folder, files in found.items():
-        if folder != root and folder.parent in found and _is_hparams_only(files):
+        if (
+            folder != root
+            and folder.parent in found
+            and _is_hparams_only(files)
+        ):
             merged.setdefault(folder.parent, []).extend(files)
 
     folded = {f.parent for files in merged.values() for f in files}
@@ -706,7 +808,9 @@ def import_logdir(
         ended = last if last is not None else started
         run_id = _run_id(folder, started)
         run_dir = Path(dir) if dir is not None else None
-        result = ImportResult(folder, name, run_id, Path(), hparams=len(hparams))
+        result = ImportResult(
+            folder, name, run_id, Path(), hparams=len(hparams)
+        )
         _remove_unfinished(_existing(project, run_dir, run_id))
 
         try:
@@ -737,7 +841,12 @@ def import_logdir(
             _write(run, files, result)
             _write(run, extra, result)
         except BaseException:
-            run.finish("crashed", exit_code=1, error="TensorBoard import failed", _ended=ended)
+            run.finish(
+                "crashed",
+                exit_code=1,
+                error="TensorBoard import failed",
+                _ended=ended,
+            )
             raise
 
         run.finish(_ended=ended)
@@ -760,7 +869,10 @@ def _remove_unfinished(path: Path) -> None:
 
     meta = read_meta(path) if (path / "run.json").exists() else None
 
-    if meta is not None and effective_status(meta) not in ("finished", "running"):
+    if meta is not None and effective_status(meta) not in (
+        "finished",
+        "running",
+    ):
         shutil.rmtree(path)
 
 

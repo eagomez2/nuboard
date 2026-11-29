@@ -1,4 +1,4 @@
-"""`NAME version`: the copyright line and its fallback for narrow console encodings."""
+"""`NAME version`: the copyright line and its narrow-encoding fallback."""
 
 from __future__ import annotations
 
@@ -20,13 +20,18 @@ def test_single_year_then_range() -> None:
     assert "© 2026–2028 " in copyright_line("1.2.3", 2028)
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "cp1252", "cp437", "ascii", None])
+@pytest.mark.parametrize(
+    "encoding", ["utf-8", "cp1252", "cp437", "ascii", None]
+)
 def test_printable_encodes(encoding: str | None) -> None:
     line = printable(copyright_line("1.2.3", 2028), encoding)
     line.encode(encoding or "ascii")  # never raises
 
     if encoding == "ascii" or encoding is None:
-        assert line == "NuBoard 1.2.3 Copyright (c) 2026-2028 Esteban Gomez (MIT License)"
+        assert (
+            line == "NuBoard 1.2.3 Copyright (c) 2026-2028 Esteban Gomez (MIT "
+            "License)"
+        )
 
     if encoding == "utf-8":
         assert "©" in line and "ó" in line

@@ -1,6 +1,6 @@
 [project]
 name = "nuboard"
-version = "0.34.0"
+version = "0.35.0"
 description = "A fast, local, folder-based experiment tracker and viewer for ML training."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -62,12 +62,18 @@ artifacts = ["src/nuboard/static/**"]
 path = "hatch_build.py"
 
 [tool.ruff]
-line-length = 100
+line-length = 79
 target-version = "py310"
 src = ["src", "tests"]
 
+[tool.ruff.format]
+# code blocks in Markdown are examples laid out for reading, not formatted
+exclude = ["*.md"]
+
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "A", "RUF", "D"]
+# PEP 8 (pycodestyle E/W, pep8-naming N) at 79 columns, plus pyflakes,
+# import order, bugbear, pyupgrade, builtins, ruff's own rules and docstrings
+select = ["E", "F", "W", "N", "I", "B", "UP", "A", "RUF", "D"]
 ignore = [
     "RUF001", "RUF002", "RUF003",
     "B905",  # zip(strict=) noise

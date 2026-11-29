@@ -23,10 +23,13 @@ from typing import Any
 from . import _format as fmt
 from ._meta import NAME
 
-SCALARS, _TEXT, _MEDIA, _OWN, _FLUSH = 0, 1, 2, 3, 4  # _OWN: scalars logged by the run itself
+# _OWN: scalars logged by the run itself
+SCALARS, _TEXT, _MEDIA, _OWN, _FLUSH = 0, 1, 2, 3, 4
 
 
-def _flatten(data: Mapping[str, Any], prefix: str = "") -> Iterable[tuple[str, Any]]:
+def _flatten(
+    data: Mapping[str, Any], prefix: str = ""
+) -> Iterable[tuple[str, Any]]:
     """Yield `(name, value)` pairs, joining nested mapping keys with `/`."""
 
     for key, value in data.items():
@@ -39,9 +42,11 @@ def _flatten(data: Mapping[str, Any], prefix: str = "") -> Iterable[tuple[str, A
 
 
 def snapshot(
-    data: Mapping[str, Any], prefix: str = "", out: dict[str, Any] | None = None
+    data: Mapping[str, Any],
+    prefix: str = "",
+    out: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return `data` flattened, with values the caller could still change copied.
+    """Return `data` flattened, copying values the caller could change.
 
     Called on the training thread, so it stays cheap: numbers pass through, a
     tensor is detached and cloned (on its device, without waiting for it, so a
@@ -65,13 +70,17 @@ def snapshot(
         kind = type(value)
 
         if kind is float or kind is int:
-            out[f"{prefix}{key}" if prefix or type(key) is not str else key] = value
+            out[
+                f"{prefix}{key}" if prefix or type(key) is not str else key
+            ] = value
         elif isinstance(value, Mapping):
             snapshot(value, f"{prefix}{key}/", out)
         else:
-            if hasattr(value, "detach") and hasattr(value, "clone"):  # torch tensor
+            # torch tensor
+            if hasattr(value, "detach") and hasattr(value, "clone"):
                 value = value.detach().clone()
-            elif hasattr(value, "dtype") and hasattr(value, "copy"):  # NumPy array or scalar
+            # NumPy array or scalar
+            elif hasattr(value, "dtype") and hasattr(value, "copy"):
                 value = value.copy()
 
             out[f"{prefix}{key}"] = value
@@ -80,7 +89,7 @@ def snapshot(
 
 
 def _to_float(value: Any) -> float:
-    """Convert a number, or a NumPy or torch scalar (via `.item()`), to a float."""
+    """Convert a number or a NumPy or torch scalar to a float."""
 
     if type(value) is float:
         return value
@@ -129,7 +138,8 @@ class Writer:
         heartbeat_interval: Minimum seconds between heartbeat frames.
         on_heartbeat: Called from the writer thread after each heartbeat.
         own_pack: Write media to `media.r<rank>.s<session>.pack` instead of the
-            rank's shared pack, for a helper job that runs alongside the main one.
+            rank's shared pack, for a helper job that runs alongside the main
+            one.
         reserved: Name prefixes (such as `"timing/"`) kept for scalars the run
             logs itself; a scalar from `add_scalar` under one of them
             gets a one-time warning, from the writer thread.
@@ -149,7 +159,9 @@ class Writer:
         self.reserved = reserved
         self.log_path = run_dir / f"events.r{rank}.s{session}.log"
         self.pack_path = run_dir / (
-            f"media.r{rank}.s{session}.pack" if own_pack else f"media.r{rank}.pack"
+            f"media.r{rank}.s{session}.pack"
+            if own_pack
+            else f"media.r{rank}.pack"
         )
         self.queue: collections.deque[tuple[Any, ...]] = collections.deque()
         self.flush_interval = flush_interval
@@ -157,8 +169,9 @@ class Writer:
         self._on_heartbeat = on_heartbeat
         self._ids: dict[str, int] = {}
         self._pack = None
-        # Unbuffered: each `_write` is one batch of whole frames, so a failed one
-        # can be cut back off the file without stale bytes left in a buffer.
+        # Unbuffered: each `_write` is one batch of whole frames, so a failed
+        # one can be cut back off the file without stale bytes left in a
+        # buffer.
         self._f = open(self.log_path, "ab", buffering=0)
 
         if os.fstat(self._f.fileno()).st_size == 0:
@@ -171,11 +184,15 @@ class Writer:
         self._wake = threading.Event()
         self._stopping = False
         self._closed = False
-        self._thread = threading.Thread(target=self._loop, name=f"{NAME}-writer", daemon=True)
+        self._thread = threading.Thread(
+            target=self._loop, name=f"{NAME}-writer", daemon=True
+        )
         self._thread.start()
 
     # -- called from the training thread ------------------------------------
-    def put_own_scalars(self, step: int, t: float, data: Mapping[str, Any]) -> None:
+    def put_own_scalars(
+        self, step: int, t: float, data: Mapping[str, Any]
+    ) -> None:
         """Queue scalars the run logs itself (timers, system metrics).
 
         Like scalars from `add_scalar`, but names under a reserved prefix are
@@ -231,8 +248,8 @@ class Writer:
             timeout: Maximum seconds to wait.
         """
         # A marker behind everything queued so far: the writer sets it once the
-        # batch holding it is written (an empty queue alone is not enough, since
-        # the writer takes items off the queue before it writes them).
+        # batch holding it is written (an empty queue alone is not enough,
+        # since the writer takes items off the queue before it writes them).
         done = threading.Event()
         self.queue.append((_FLUSH, done))
         self._wake.set()
@@ -268,13 +285,20 @@ class Writer:
 
         return out
 
-    def write_points(self, points: Iterable[tuple[str, int, float, float]]) -> None:
+    def write_points(
+        self, points: Iterable[tuple[str, int, float, float]]
+    ) -> None:
         """Synchronously write already-decoded points (used for forks).
 
         Args:
             points: `(name, step, time, value)` tuples.
         """
-        ids, steps, times, values = array("I"), array("q"), array("d"), array("d")
+        ids, steps, times, values = (
+            array("I"),
+            array("q"),
+            array("d"),
+            array("d"),
+        )
         out: list[bytes] = []
 
         with self.summary_lock:
@@ -310,19 +334,26 @@ class Writer:
         self._wake.set()
         self._thread.join(timeout=60)
 
-        if self._thread.is_alive():  # pragma: no cover - stuck encoding a huge item
+        # stuck encoding a huge item
+        if self._thread.is_alive():  # pragma: no cover
             # draining here too would write from two threads at once
             self._warn_once(
-                "close", f"{NAME}: the writer did not finish in 60 s; {len(self.queue)} items lost"
+                "close",
+                f"{NAME}: the writer did not finish in 60 s; "
+                f"{len(self.queue)} items lost",
             )
-        elif self.queue:  # pragma: no cover - queued after the thread's last drain
+        # queued after the thread's last drain
+        elif self.queue:  # pragma: no cover
             self._drain()
 
         try:
             self._write(fmt.end_frame(time.time(), status))
             os.fsync(self._f.fileno())
-        except OSError as exc:  # pragma: no cover - a full disk at the very end
-            self._warn_once("end", f"{NAME}: could not write the end of the log: {exc!r}")
+        # a full disk at the very end
+        except OSError as exc:  # pragma: no cover
+            self._warn_once(
+                "end", f"{NAME}: could not write the end of the log: {exc!r}"
+            )
 
         self._f.close()
 
@@ -331,7 +362,7 @@ class Writer:
 
     # -- writer thread --------------------------------------------------------
     def _loop(self) -> None:
-        """Run the writer thread: drain the queue and write heartbeats until stopped."""
+        """Run the writer thread: drain the queue and write heartbeats."""
         last_hb = time.monotonic()
 
         while True:
@@ -349,7 +380,7 @@ class Writer:
                 self._heartbeat()
 
     def _heartbeat(self) -> None:
-        """Write a heartbeat frame and call `on_heartbeat`, warning once on failure."""
+        """Write a heartbeat frame and call `on_heartbeat`; warn once."""
 
         try:
             self._write(fmt.heartbeat_frame(time.time()))
@@ -360,7 +391,7 @@ class Writer:
             self._warn_once("heartbeat", f"{NAME}: heartbeat failed: {exc!r}")
 
     def _id(self, name: str, out: list[bytes]) -> int:
-        """Return the id of `name`, appending a `NAME` frame to `out` if it is new."""
+        """Return the id of `name`, adding a `NAME` frame to `out` if new."""
         mid = self._ids.get(name)
 
         if mid is None:
@@ -370,7 +401,7 @@ class Writer:
         return mid
 
     def _update_summary(self, name: str, step: int, v: float) -> None:
-        """Fold one value into the running summary of `name` (hold `summary_lock`)."""
+        """Fold one value into `name`'s running summary (hold the lock)."""
         s = self._summary.get(name)
 
         if s is None:
@@ -390,13 +421,18 @@ class Writer:
             s[5] += 1
 
     def _drain(self) -> None:
-        """Encode everything in the queue and append it to the log in one write."""
+        """Encode everything queued and append it to the log in one write."""
         q = self.queue
 
         if not q:
             return
 
-        ids, steps, times, values = array("I"), array("q"), array("d"), array("d")
+        ids, steps, times, values = (
+            array("I"),
+            array("q"),
+            array("d"),
+            array("d"),
+        )
         out: list[bytes] = []
         known = dict(self._ids)  # restored if the batch cannot be written
         markers: list[threading.Event] = []
@@ -414,8 +450,11 @@ class Writer:
                     if kind == SCALARS or kind == _OWN:
                         _, step, t, data = item
 
-                        # add_scalar queues a flat snapshot; the run's own scalars may nest
-                        pairs = data.items() if kind == SCALARS else _flatten(data)
+                        # add_scalar queues a flat snapshot; the run's own
+                        # scalars may nest
+                        pairs = (
+                            data.items() if kind == SCALARS else _flatten(data)
+                        )
 
                         for name, raw in pairs:
                             if (
@@ -431,8 +470,10 @@ class Writer:
                             except (TypeError, ValueError):
                                 self._warn_once(
                                     name,
-                                    f"{NAME}: skipping {name!r}: cannot convert "
-                                    f"{type(raw).__name__} to float (use add_text for strings)",
+                                    f"{NAME}: skipping {name!r}: cannot "
+                                    "convert "
+                                    f"{type(raw).__name__} to float (use "
+                                    "add_text for strings)",
                                 )
                                 continue
 
@@ -441,28 +482,39 @@ class Writer:
                             times.append(t)
                             values.append(v)
 
-                            if "\x1f" not in name:  # band bounds stay out of the summary
+                            # band bounds stay out of the summary
+                            if "\x1f" not in name:
                                 self._update_summary(name, step, v)
                     elif kind == _TEXT:
                         _, key, step, t, text = item
-                        out.append(fmt.text_frame(self._id(key, out), step, t, text))
+                        out.append(
+                            fmt.text_frame(self._id(key, out), step, t, text)
+                        )
                     else:
                         _, key, step, t, producer, meta = item
 
                         try:
                             produced = producer()
                         except Exception as exc:
-                            self._warn_once(key, f"{NAME}: could not encode {key!r}: {exc!r}")
+                            self._warn_once(
+                                key,
+                                f"{NAME}: could not encode {key!r}: {exc!r}",
+                            )
                             continue
 
-                        # Producers return (bytes, mime) or (bytes, mime, extra meta)
+                        # Producers return (bytes, mime) or (bytes, mime, extra
+                        # meta)
                         data_bytes, mime = produced[0], produced[1]
                         extra = produced[2] if len(produced) > 2 else {}
 
                         try:
                             offset = self._append_pack(data_bytes)
-                        except OSError as exc:  # only this item is lost, not the batch
-                            self._warn_once(key, f"{NAME}: could not store {key!r}: {exc!r}")
+                        # only this item is lost, not the batch
+                        except OSError as exc:
+                            self._warn_once(
+                                key,
+                                f"{NAME}: could not store {key!r}: {exc!r}",
+                            )
                             continue
 
                         meta = {"mime": mime, **meta, **extra}
@@ -483,34 +535,40 @@ class Writer:
             if out:
                 self._write(b"".join(out))
         except Exception as exc:  # never break training
-            # The batch's NAME frames were not written: forget its new ids, so the
-            # next batch declares them again instead of using undeclared ids.
+            # The batch's NAME frames were not written: forget its new ids, so
+            # the next batch declares them again instead of using undeclared
+            # ids.
             with self.summary_lock:
                 self._ids = known
 
-            self._warn_once("drain", f"{NAME}: failed to write a batch: {exc!r}")
+            self._warn_once(
+                "drain", f"{NAME}: failed to write a batch: {exc!r}"
+            )
         finally:
             for done in markers:
                 done.set()
 
     def _warn_reserved(self, name: str) -> None:
-        """Warn once that a hand-logged scalar uses a prefix the run keeps for itself."""
+        """Warn once that a scalar uses a prefix the run keeps for itself."""
         prefix = next(p for p in self.reserved if name.startswith(p))
         self._warn_once(
             name,
-            f"{NAME}: {name!r} starts with {prefix!r}, which this run keeps for its own "
-            "scalars (timers and system metrics); it is logged, but the viewer may treat "
-            "it as one of them. Use run.timer() for timings, another name, or other "
+            f"{NAME}: {name!r} starts with {prefix!r}, which this run keeps "
+            "for its own "
+            "scalars (timers and system metrics); it is logged, but the "
+            "viewer may treat "
+            "it as one of them. Use run.timer() for timings, another name, "
+            "or other "
             "prefixes with init(timing_prefix=..., system_prefix=...).",
         )
 
     def _write(self, data: bytes) -> None:
-        """Append whole frames to the log, or nothing: a failed write is cut back off.
+        """Append whole frames or nothing: a failed write is cut back off.
 
-        A write cut short (a full disk, a network filesystem hiccup) would leave
-        a torn frame, and readers stop at the first one, so every later frame of
-        the session would be lost. The file is truncated back to its size before
-        the write, and the next write starts on a frame boundary.
+        A write cut short (a full disk, a network filesystem hiccup) would
+        leave a torn frame, and readers stop at the first one, so every later
+        frame of the session would be lost. The file is truncated back to its
+        size before the write, and the next write starts on a frame boundary.
 
         Raises:
             OSError: If the write fails (after the file was cut back).
@@ -523,7 +581,8 @@ class Writer:
             while view:
                 n = self._f.write(view)
 
-                if not n:  # pragma: no cover - an unbuffered write that wrote nothing
+                # an unbuffered write that wrote nothing
+                if not n:  # pragma: no cover
                     raise OSError("short write")
 
                 view = view[n:]
@@ -543,11 +602,12 @@ class Writer:
 
         offset = self._pack.seek(0, os.SEEK_END)
         self._pack.write(data)
-        self._pack.flush()  # pack bytes land before the index frame that points at them
+        # pack bytes land before the index frame that points at them
+        self._pack.flush()
         return offset
 
     def _warn_once(self, key: str, message: str) -> None:
-        """Emit `message` as a `RuntimeWarning` the first time `key` is seen."""
+        """Emit `message` as a `RuntimeWarning` the first time `key` comes."""
 
         if key not in self._warned:
             self._warned.add(key)

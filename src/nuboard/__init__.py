@@ -20,7 +20,8 @@ from .timing import Timer
 
 try:
     __version__ = _metadata.version(NAME)
-except _metadata.PackageNotFoundError:  # pragma: no cover - running from a source tree
+# running from a source tree
+except _metadata.PackageNotFoundError:  # pragma: no cover
     __version__ = "0.0.0"
 
 if TYPE_CHECKING:
@@ -35,8 +36,9 @@ def load(project: str, *, dir: str | None = None) -> Project:
     """Open a project (or any folder of runs) for analysis.
 
     Args:
-        project: A project name, resolved the same way as in `init`, or the path of an
-            existing folder of runs (a project, or a tree of projects).
+        project: A project name, resolved the same way as in `init`, or the
+            path of an existing folder of runs (a project, or a tree of
+            projects).
         dir: Root folder holding the projects. Defaults to `$NUBOARD_DIR` or
             `./experiments`. When given, `project` is always treated as a name.
 
@@ -70,7 +72,13 @@ def show(
     """
     from .notebook import show as _show
 
-    return _show(target, page=page, dir=dir, height=height, frame_ancestors=frame_ancestors)
+    return _show(
+        target,
+        page=page,
+        dir=dir,
+        height=height,
+        frame_ancestors=frame_ancestors,
+    )
 
 
 __all__ = [

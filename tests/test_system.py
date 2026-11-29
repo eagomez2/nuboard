@@ -26,7 +26,9 @@ def test_groups_are_parsed_and_checked():
 
 
 def test_system_scalars_follow_the_training_step(tmp_path):
-    run = nb.init("p", capture_env=False, system_metrics=["memory"], system_interval=0.05)
+    run = nb.init(
+        "p", capture_env=False, system_metrics=["memory"], system_interval=0.05
+    )
     run.add_scalar("loss", 1.0, step=7)
     deadline = time.monotonic() + 5
 
@@ -41,14 +43,18 @@ def test_system_scalars_follow_the_training_step(tmp_path):
     names = [n for n in r.scalar_names() if n.startswith("system/")]
 
     if sys.platform.startswith("linux"):
-        assert {"system/memory/process_gb", "system/memory/used_gb"} <= set(names)
+        assert {"system/memory/process_gb", "system/memory/used_gb"} <= set(
+            names
+        )
         assert not any(n.startswith("system/cpu") for n in names)
         steps, _, values = r.scalars("system/memory/process_gb")
         assert set(steps.tolist()) <= {7, 8} and 0 < values.min() < 1000
 
 
 def test_system_metrics_off_logs_nothing():
-    run = nb.init("p", capture_env=False, system_metrics=False, system_interval=0.05)
+    run = nb.init(
+        "p", capture_env=False, system_metrics=False, system_interval=0.05
+    )
     run.add_scalar("loss", 1.0)
     time.sleep(0.2)
     run.finish()
@@ -69,10 +75,13 @@ def test_nvidia_smi_output_is_parsed(tmp_path):
 
     values = _system.nvidia_smi(str(exe))
     assert values["gpu0/util"] == 97 and values["gpu0/memory_gb"] == 40
-    assert values["gpu0/memory_percent"] == 50 and values["gpu0/power_w"] == 412.5
+    assert (
+        values["gpu0/memory_percent"] == 50 and values["gpu0/power_w"] == 412.5
+    )
     assert values["gpu1/temp_c"] == 31 and "gpu1/power_w" not in values
 
-    only = _system.nvidia_smi(str(exe), {"GPU-bb": 0})  # e.g. CUDA_VISIBLE_DEVICES=1
+    # e.g. CUDA_VISIBLE_DEVICES=1
+    only = _system.nvidia_smi(str(exe), {"GPU-bb": 0})
     assert only == {
         "gpu0/util": 0,
         "gpu0/memory_gb": 0.5,
@@ -88,14 +97,15 @@ def test_cuda_visible_devices_are_read_like_cuda():
     assert order(gpus, "2") == [(2, "GPU-cc33")]
     assert order(gpus, "3, 1") == [(3, "GPU-cd44"), (1, "GPU-bb22")]
     assert order(gpus, "GPU-bb,GPU-cd") == [(1, "GPU-bb22"), (3, "GPU-cd44")]
-    assert order(gpus, "0,7,1") == [(0, "GPU-aa11")]  # an unknown GPU ends the list
+    # an unknown GPU ends the list
+    assert order(gpus, "0,7,1") == [(0, "GPU-aa11")]
     assert order(gpus, "GPU-c") == []  # an ambiguous prefix names no GPU
     assert order(gpus, "1,1") == [(1, "GPU-bb22")]
     assert order(gpus, "") == [] and order(gpus, "-1") == []
 
 
 def _fake_gpus(monkeypatch, n):
-    """Make `_env.gpus` report `n` visible GPUs with UUIDs `GPU-0`, `GPU-1`, ..."""
+    """Make `_env.gpus` report `n` visible GPUs, `GPU-0`, `GPU-1`, ..."""
     visible = [{"device": f"cuda:{i}", "uuid": f"GPU-{i}"} for i in range(n)]
     monkeypatch.setattr(_env, "gpus", lambda: visible)
 
@@ -113,15 +123,25 @@ class _Device:
 def test_gpus_pick_devices_by_name(monkeypatch):
     _fake_gpus(monkeypatch, 4)
     assert _system.choose_gpus() == _system.choose_gpus("all")
-    assert _system.choose_gpus("all").cuda == {"GPU-0": 0, "GPU-1": 1, "GPU-2": 2, "GPU-3": 3}
+    assert _system.choose_gpus("all").cuda == {
+        "GPU-0": 0,
+        "GPU-1": 1,
+        "GPU-2": 2,
+        "GPU-3": 3,
+    }
 
     one = _system.choose_gpus(["cuda:1"])
     assert one == _system.GpuChoice({"GPU-1": 1}, torch_cuda=True, mps=False)
     assert _system.choose_gpus(_Device("cuda:2")).cuda == {"GPU-2": 2}
-    assert _system.choose_gpus(["CUDA", _Device("cuda:3")]).cuda == {"GPU-0": 0, "GPU-3": 3}
+    assert _system.choose_gpus(["CUDA", _Device("cuda:3")]).cuda == {
+        "GPU-0": 0,
+        "GPU-3": 3,
+    }
 
     monkeypatch.setattr(sys, "platform", "darwin")
-    assert _system.choose_gpus("mps") == _system.GpuChoice({}, torch_cuda=False, mps=True)
+    assert _system.choose_gpus("mps") == _system.GpuChoice(
+        {}, torch_cuda=False, mps=True
+    )
 
 
 def test_gpus_that_cannot_be_tracked_raise(monkeypatch):
@@ -145,14 +165,24 @@ def test_gpus_that_cannot_be_tracked_raise(monkeypatch):
         nb.init("p", capture_env=False, system_devices=["cuda:2"])
 
     # system_devices is not checked when the gpu group is off
-    nb.init("p", capture_env=False, system_metrics=["cpu"], system_devices="cuda:2").finish()
+    nb.init(
+        "p", capture_env=False, system_metrics=["cpu"], system_devices="cuda:2"
+    ).finish()
 
 
 def test_the_sampler_reads_only_the_chosen_gpus(monkeypatch):
     seen = []
-    monkeypatch.setattr(_system, "nvidia_smi", lambda exe, devices: seen.append(devices) or {})
-    monkeypatch.setattr(_system, "torch_memory", lambda cuda, mps: seen.append((cuda, mps)) or {})
-    sampler = _system.Sampler(["gpu"], _system.GpuChoice({"GPU-2": 0}, torch_cuda=True, mps=False))
+    monkeypatch.setattr(
+        _system, "nvidia_smi", lambda exe, devices: seen.append(devices) or {}
+    )
+    monkeypatch.setattr(
+        _system,
+        "torch_memory",
+        lambda cuda, mps: seen.append((cuda, mps)) or {},
+    )
+    sampler = _system.Sampler(
+        ["gpu"], _system.GpuChoice({"GPU-2": 0}, torch_cuda=True, mps=False)
+    )
     sampler.smi = "nvidia-smi"
     sampler.sample()
     assert seen == [{"GPU-2": 0}, (True, False)]
@@ -160,7 +190,8 @@ def test_the_sampler_reads_only_the_chosen_gpus(monkeypatch):
     seen.clear()
     sampler.gpus = _system.GpuChoice({}, torch_cuda=False, mps=True)
     sampler.sample()
-    assert seen == [(False, True)]  # nvidia-smi is not run when no CUDA GPU is chosen
+    # nvidia-smi is not run when no CUDA GPU is chosen
+    assert seen == [(False, True)]
 
 
 def test_environment_lists_the_visible_gpus(tmp_path, monkeypatch):
@@ -202,16 +233,25 @@ def test_torch_memory_needs_torch_imported_and_cuda_initialized(monkeypatch):
         max_memory_allocated=lambda: 3 * 1024**3,
     )
     mps = types.SimpleNamespace(
-        current_allocated_memory=lambda: 1024**3, driver_allocated_memory=lambda: 2 * 1024**3
+        current_allocated_memory=lambda: 1024**3,
+        driver_allocated_memory=lambda: 2 * 1024**3,
     )
-    backends = types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda: True))
+    backends = types.SimpleNamespace(
+        mps=types.SimpleNamespace(is_available=lambda: True)
+    )
     fake = types.SimpleNamespace(cuda=cuda, mps=mps, backends=backends)
     monkeypatch.setitem(sys.modules, "torch", fake)
-    assert _system.torch_memory() == {"torch/mps_allocated_gb": 1, "torch/mps_driver_gb": 2}
+    assert _system.torch_memory() == {
+        "torch/mps_allocated_gb": 1,
+        "torch/mps_driver_gb": 2,
+    }
 
     cuda.is_initialized = lambda: True
     backends.mps.is_available = lambda: False
-    assert _system.torch_memory() == {"torch/cuda_allocated_gb": 2, "torch/cuda_peak_gb": 3}
+    assert _system.torch_memory() == {
+        "torch/cuda_allocated_gb": 2,
+        "torch/cuda_peak_gb": 3,
+    }
 
 
 def test_a_failing_source_is_dropped(monkeypatch):
@@ -244,15 +284,27 @@ def test_console_output_is_captured_and_streams_restored(capsys):
     assert "after finish" not in log
     assert "hello from the script" in capsys.readouterr().out  # still printed
 
-    again = nb.init("p", run_id=run.id, resume="must", capture_env=False, system_metrics=False)
+    again = nb.init(
+        "p",
+        run_id=run.id,
+        resume="must",
+        capture_env=False,
+        system_metrics=False,
+    )
     print("resumed")
     again.finish()
     log = (run.path / "files" / "output.log").read_text("utf-8")
-    assert log.index("hello") < log.index("[nuboard: session 1") < log.index("resumed")
+    assert (
+        log.index("hello")
+        < log.index("[nuboard: session 1")
+        < log.index("resumed")
+    )
 
 
 def test_console_capture_can_be_turned_off():
-    run = nb.init("p", capture_env=False, system_metrics=False, capture_console=False)
+    run = nb.init(
+        "p", capture_env=False, system_metrics=False, capture_console=False
+    )
     print("not captured")
     run.finish()
     assert not (run.path / "files" / "output.log").exists()
@@ -262,10 +314,16 @@ def test_a_crash_traceback_lands_in_the_console_log(tmp_path):
     import subprocess
 
     script = (
-        "import nuboard as nb\nrun = nb.init('p', capture_env=False)\nprint('training')\n1 / 0\n"
+        "import nuboard as nb\nrun = nb.init('p', "
+        "capture_env=False)\nprint('training')\n1 / 0\n"
     )
     env = {**os.environ, "NUBOARD_DIR": str(tmp_path)}
-    subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, check=False)
+    subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
     (log,) = tmp_path.glob("p/runs/*/files/output.log")
     text = log.read_text("utf-8")
     assert "training\n" in text and "ZeroDivisionError" in text

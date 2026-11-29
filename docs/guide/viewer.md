@@ -35,6 +35,13 @@ By default the viewer only answers on this machine (`127.0.0.1`). See
   apply it. **Save this query…** names the query in the bar and writes it to
   `queries.json` in the served folder, so every browser on the server sees it
   and you can commit it. The **×** on a saved query deletes it, after asking.
+  **Manage queries…** opens all of them in one dialog: rename or edit them,
+  drag one by its grip to change the order of the menu (or focus the grip
+  and press <kbd>↑</kbd>/<kbd>↓</kbd>), remove them, or start from one of
+  the **Examples**, shown four at a time (**Use** puts it in the bar, **Add
+  to mine** adds it to the list). A link there opens the
+  [query language](../reference/query.md) page. **Save** checks every query and refuses one that does not
+  parse, naming it; nothing is written until then.
   Recent queries stay in this browser only; **Clear** forgets them.
 - **Time zone chip** (the clock button): **Local time** by default, which shows times as they
   always have been, in your computer's zone. Optionally, pick another zone to

@@ -1,4 +1,4 @@
-"""Jupyter support: rich display of runs and projects, and the viewer in a cell.
+"""Jupyter support: rich display of runs and projects, the viewer.
 
 `Run`, `RunHandle` and `Project` show an HTML summary when they are the last
 expression of a cell. `nb.show()` starts the viewer in the background and
@@ -25,8 +25,8 @@ if TYPE_CHECKING:
     from .analysis import Project, RunHandle
     from .run import Run
 
-# Notebook front ends that may show the viewer in a frame: Jupyter, JupyterLab and
-# VS Code on this computer (the viewer itself only listens on loopback)
+# Notebook front ends that may show the viewer in a frame: Jupyter, JupyterLab
+# and VS Code on this computer (the viewer itself only listens on loopback)
 FRAME_ANCESTORS = (
     "http://localhost:*",
     "http://127.0.0.1:*",
@@ -39,9 +39,13 @@ _MAX_ROWS = 12  # config keys and scalars shown in a run's summary
 _MAX_RUNS = 20  # runs listed in a project's summary
 _STYLE = (
     "font:13px/1.45 system-ui,sans-serif;max-width:56em;"
-    "border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:10px 14px"
+    "border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:10px "
+    "14px"
 )
-_TABLE = "border-collapse:collapse;margin:4px 0 2px;font-variant-numeric:tabular-nums"
+_TABLE = (
+    "border-collapse:collapse;margin:4px 0 "
+    "2px;font-variant-numeric:tabular-nums"
+)
 _CELL = "text-align:left;padding:1px 14px 1px 0;border:0;vertical-align:top"
 _MUTED = "opacity:.65"
 
@@ -57,7 +61,11 @@ def _value(v: Any) -> str:
     else:
         text = str(v)
 
-    return html.escape(text) if len(text) <= 60 else html.escape(text[:57]) + "&hellip;"
+    return (
+        html.escape(text)
+        if len(text) <= 60
+        else html.escape(text[:57]) + "&hellip;"
+    )
 
 
 def _flatten(d: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
@@ -76,7 +84,8 @@ def _flatten(d: Mapping[str, Any], prefix: str = "") -> dict[str, Any]:
 def _rows(pairs: list[tuple[str, str]], total: int, noun: str) -> str:
     """A two-column table, with a note when rows were left out."""
     body = "".join(
-        f'<tr><td style="{_CELL};{_MUTED}">{html.escape(k)}</td><td style="{_CELL}">{v}</td></tr>'
+        f'<tr><td style="{_CELL};{_MUTED}">{html.escape(k)}</td><td '
+        f'style="{_CELL}">{v}</td></tr>'
         for k, v in pairs
     )
     more = (
@@ -89,7 +98,10 @@ def _rows(pairs: list[tuple[str, str]], total: int, noun: str) -> str:
 
 def _section(title: str, content: str) -> str:
     """A small heading and its content."""
-    return f'<div style="margin-top:8px"><b>{html.escape(title)}</b>{content}</div>'
+    return (
+        "<div "
+        f'style="margin-top:8px"><b>{html.escape(title)}</b>{content}</div>'
+    )
 
 
 def run_html(
@@ -102,10 +114,11 @@ def run_html(
     config: Mapping[str, Any],
     summary: Mapping[str, Mapping[str, Any]],
 ) -> str:
-    """The HTML summary of one run: name, status, folder, config and last values."""
+    """The HTML summary of a run: name, status, folder, config, values."""
     title = html.escape(name or run_id)
     head = (
-        f"<div><b>{title}</b> <span style='{_MUTED}'>{html.escape(run_id)} &middot; "
+        f"<div><b>{title}</b> <span style='{_MUTED}'>{html.escape(run_id)} "
+        "&middot; "
         f"{html.escape(project)} &middot; {html.escape(status)}</span></div>"
         f"<div style='{_MUTED};font-size:12px'>{html.escape(str(path))}</div>"
     )
@@ -126,11 +139,15 @@ def run_html(
             extra = f" at step {step}" if step is not None else ""
 
             if low is not None and high is not None and low != high:
-                extra += f" &middot; min {_value(low)} &middot; max {_value(high)}"
+                extra += (
+                    f" &middot; min {_value(low)} &middot; max {_value(high)}"
+                )
 
             pairs.append((key, f"{last}<span style='{_MUTED}'>{extra}</span>"))
 
-        parts.append(_section("Scalars", _rows(pairs, len(summary), "scalars")))
+        parts.append(
+            _section("Scalars", _rows(pairs, len(summary), "scalars"))
+        )
 
     return f'<div style="{_STYLE}">{"".join(parts)}</div>'
 
@@ -139,7 +156,10 @@ def live_run_html(run: Run) -> str:
     """The summary of a run being written in this process."""
 
     if not run.id:
-        return f"<div style='{_STYLE}'>A {NAME} run that this rank does not write.</div>"
+        return (
+            f"<div style='{_STYLE}'>A {NAME} run that this rank does not "
+            "write.</div>"
+        )
 
     status = "finished" if run.finished else "running"
     return run_html(
@@ -169,11 +189,14 @@ def handle_html(h: RunHandle) -> str:
 
 def project_html(p: Project) -> str:
     """The summary of a project: its folder, run count and newest runs."""
-    runs = sorted(p.runs(), key=lambda h: h.record.get("started") or 0, reverse=True)
+    runs = sorted(
+        p.runs(), key=lambda h: h.record.get("started") or 0, reverse=True
+    )
     head = (
         f"<div><b>{html.escape(p.root.name)}</b> <span style='{_MUTED}'>"
         f"{len(runs)} run{'s' if len(runs) != 1 else ''}</span></div>"
-        f"<div style='{_MUTED};font-size:12px'>{html.escape(str(p.root))}</div>"
+        "<div "
+        f"style='{_MUTED};font-size:12px'>{html.escape(str(p.root))}</div>"
     )
 
     if not runs:
@@ -184,12 +207,15 @@ def project_html(p: Project) -> str:
         f"<tr><td style='{_CELL}'>{html.escape(h.name or h.id)}</td>"
         f"<td style='{_CELL};{_MUTED}'>{html.escape(h.id)}</td>"
         f"<td style='{_CELL}'>{html.escape(h.record.get('status') or '')}</td>"
-        f"<td style='{_CELL};{_MUTED}'>{_started(h.record.get('started'))}</td></tr>"
+        "<td "
+        f"style='{_CELL};{_MUTED}'>{_started(h.record.get('started'))}</td></tr>"
         for h in runs[:_MAX_RUNS]
     )
     table = (
-        f"<table style='{_TABLE}'><tr><th style='{th}'>Name</th><th style='{th}'>Id</th>"
-        f"<th style='{th}'>Status</th><th style='{th}'>Started</th></tr>{rows}</table>"
+        f"<table style='{_TABLE}'><tr><th style='{th}'>Name</th><th "
+        f"style='{th}'>Id</th>"
+        f"<th style='{th}'>Status</th><th "
+        f"style='{th}'>Started</th></tr>{rows}</table>"
     )
     more = (
         f"<div style='{_MUTED}'>and {len(runs) - _MAX_RUNS} older runs</div>"
@@ -227,10 +253,13 @@ class Viewer:
         """The frame, and a link to open the page in a tab."""
         url = html.escape(self.url, quote=True)
         return (
-            f'<div style="font:12px system-ui,sans-serif;{_MUTED};margin-bottom:4px">'
+            '<div style="font:12px '
+            f'system-ui,sans-serif;{_MUTED};margin-bottom:4px">'
             f"{NAME} viewer of {html.escape(str(self.root))} &middot; "
-            f'<a href="{url}" target="_blank" rel="noopener">open in a new tab</a></div>'
-            f'<iframe src="{url}" title="{NAME} viewer" width="100%" height="{self.height}" '
+            f'<a href="{url}" target="_blank" rel="noopener">open in a new '
+            "tab</a></div>"
+            f'<iframe src="{url}" title="{NAME} viewer" width="100%" '
+            f'height="{self.height}" '
             'style="border:1px solid rgba(127,127,127,.35);border-radius:6px" '
             'allow="fullscreen; clipboard-write"></iframe>'
         )
@@ -240,7 +269,7 @@ class Viewer:
         return f"<{NAME} viewer of {self.root} at {self.url}>"
 
     def stop(self) -> None:
-        """Stop the viewer serving this folder (other cells showing it stop working)."""
+        """Stop the viewer serving this folder (its cells stop working)."""
         self._server.stop()
 
 
@@ -263,11 +292,15 @@ class _Server:
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.bind(("127.0.0.1", 0))
         self.port = self._sock.getsockname()[1]
-        config = uvicorn.Config(app, log_level="warning", timeout_graceful_shutdown=1)
+        config = uvicorn.Config(
+            app, log_level="warning", timeout_graceful_shutdown=1
+        )
         self._uvicorn = uvicorn.Server(config)
         app.state.stopping = lambda: self._uvicorn.should_exit
         self._thread = threading.Thread(
-            target=lambda: asyncio.run(self._uvicorn.serve(sockets=[self._sock])),
+            target=lambda: asyncio.run(
+                self._uvicorn.serve(sockets=[self._sock])
+            ),
             name=f"{NAME}-viewer",
             daemon=True,
         )
@@ -296,7 +329,9 @@ _servers: dict[Path, _Server] = {}
 _lock = threading.Lock()
 
 
-def _target(target: Any, dir: str | os.PathLike[str] | None) -> tuple[Path, dict[str, str]]:
+def _target(
+    target: Any, dir: str | os.PathLike[str] | None
+) -> tuple[Path, dict[str, str]]:
     """The folder to serve for `target` and the page's parameters."""
     from .analysis import Project, RunHandle
     from .run import Run, data_root, project_dir
@@ -306,7 +341,9 @@ def _target(target: Any, dir: str | os.PathLike[str] | None) -> tuple[Path, dict
 
     if isinstance(target, Run):
         if not target.id:
-            raise ValueError("this rank does not write the run; show it from rank 0")
+            raise ValueError(
+                "this rank does not write the run; show it from rank 0"
+            )
 
         return target.project_dir, {"sel": target.path.name}
 
@@ -344,9 +381,10 @@ def show(
         target: What to show: a `Run` or `RunHandle` (its chart), a `Project`,
             a project name or a folder. Defaults to every project in `dir`.
         page: The viewer page to open: `"runs"`, `"charts"`, `"media"`,
-            `"timeline"`, `"sweeps"` and so on. Defaults to `"charts"` for a run
-            and `"runs"` otherwise.
-        dir: Root folder of the projects (default `$NUBOARD_DIR` or `./experiments`).
+            `"timeline"`, `"sweeps"` and so on. Defaults to `"charts"` for a
+            run and `"runs"` otherwise.
+        dir: Root folder of the projects (default `$NUBOARD_DIR` or
+            `./experiments`).
         height: Height of the frame, in pixels.
         frame_ancestors: More origins allowed to frame the viewer, for a
             notebook front end not on `localhost`, such as
@@ -372,7 +410,8 @@ def show(
         server = _servers.get(root)
 
         if server is not None and server.ancestors != ancestors:
-            server.stop()  # restarted on the same folder with other allowed origins
+            # restarted on the same folder with other allowed origins
+            server.stop()
             server = None
 
         if server is not None and not server.alive:
@@ -383,5 +422,6 @@ def show(
 
     page = page or ("charts" if "sel" in params else "runs")
     query = urlencode(params, quote_via=quote, safe=",")
-    url = f"http://127.0.0.1:{server.port}/#/{page}{'?' + query if query else ''}"
+    url = f"http://127.0.0.1:{server.port}/#/{page}"
+    url += f"?{query}" if query else ""
     return Viewer(server, url, height)

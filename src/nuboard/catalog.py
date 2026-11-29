@@ -24,8 +24,16 @@ from .collection import memberships
 from .jobs import JOBS, merge_jobs, read_jobs
 
 SCHEMA_VERSION = 9
-_SESSION_KEYS = ("session", "started", "ended", "utc_offset", "utc_offset_end", "host")
-STALE_AFTER_S = 120.0  # a "running" run without a heartbeat for this long is "lost"
+_SESSION_KEYS = (
+    "session",
+    "started",
+    "ended",
+    "utc_offset",
+    "utc_offset_end",
+    "host",
+)
+# a "running" run without a heartbeat for this long is "lost"
+STALE_AFTER_S = 120.0
 _SKIP_DIRS = {
     "artifacts",
     "views",
@@ -60,7 +68,7 @@ def find_runs(root: Path, max_depth: int = 8) -> Iterator[tuple[str, Path]]:
 
 
 def _find(root: str, max_depth: int) -> Iterator[tuple[str, str]]:
-    """Walk `root` for run folders using strings (pathlib is too slow for thousands of runs).
+    """Walk `root` for run folders with strings (pathlib is too slow).
 
     Yields `(project, run_path)` for every folder inside a `runs/` folder
     without checking for `run.json`; callers stat it anyway.
@@ -88,11 +96,19 @@ def _find(root: str, max_depth: int) -> Iterator[tuple[str, str]]:
             name = os.path.basename(sub)
 
             if name == "runs":
-                project = d[prefix:].replace(os.sep, "/") if d != root else os.path.basename(root)
+                project = (
+                    d[prefix:].replace(os.sep, "/")
+                    if d != root
+                    else os.path.basename(root)
+                )
 
                 for run in _subdirs(sub):
                     yield project, run
-            elif depth < max_depth and name not in _SKIP_DIRS and not name.startswith("."):
+            elif (
+                depth < max_depth
+                and name not in _SKIP_DIRS
+                and not name.startswith(".")
+            ):
                 stack.append((sub, depth + 1))
 
 
@@ -110,17 +126,19 @@ def find_projects(root: Path, max_depth: int = 8) -> list[str]:
 
 
 def _subdirs(d: str) -> list[str]:
-    """Return the sorted subfolder paths of `d`, not following symlinks; empty on error."""
+    """Return `d`'s sorted subfolders, not following symlinks."""
 
     try:
         with os.scandir(d) as it:
-            return sorted(e.path for e in it if e.is_dir(follow_symlinks=False))
+            return sorted(
+                e.path for e in it if e.is_dir(follow_symlinks=False)
+            )
     except (FileNotFoundError, NotADirectoryError, PermissionError):
         return []
 
 
 def _mtime(path: str) -> int:
-    """Return a change stamp mixing mtime and size of `path`, or 0 if it is missing."""
+    """Return a change stamp from mtime and size of `path`, 0 if missing."""
 
     try:
         st = os.stat(path)
@@ -145,7 +163,9 @@ def cache_dir() -> Path:
         return Path(env)
 
     if os.name == "nt":
-        base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+        base = Path(
+            os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")
+        )
     else:
         base = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
 
@@ -210,7 +230,8 @@ def make_record(
     Returns:
         The run record.
     """
-    ann = ann if isinstance(ann, dict) else {}  # a hand-edited file may hold anything
+    # a hand-edited file may hold anything
+    ann = ann if isinstance(ann, dict) else {}
     started = meta.get("started") or meta.get("created")
     ended = meta.get("ended")
     beat = meta.get("heartbeat")
@@ -229,12 +250,20 @@ def make_record(
         "started": started,
         "ended": ended,
         "heartbeat": beat,
-        "duration": (end_for_duration - started) if started and end_for_duration else None,
+        "duration": (end_for_duration - started)
+        if started and end_for_duration
+        else None,
         "config": meta.get("config") or {},
         "tags": sorted(
-            set(ann["tags"] if isinstance(ann.get("tags"), list) else meta.get("tags") or [])
+            set(
+                ann["tags"]
+                if isinstance(ann.get("tags"), list)
+                else meta.get("tags") or []
+            )
         ),
-        "notes": ann.get("notes") if ann.get("notes") is not None else (meta.get("notes") or ""),
+        "notes": ann.get("notes")
+        if ann.get("notes") is not None
+        else (meta.get("notes") or ""),
         "starred": bool(ann.get("starred")),
         "archived": bool(ann.get("archived")),
         "reviewed": bool(ann.get("reviewed")),
@@ -245,8 +274,13 @@ def make_record(
         "dirty": bool(git.get("dirty")),
         "host": env.get("host"),
         "world_size": (meta.get("distributed") or {}).get("world_size", 1),
-        # first segment of the system metric and timer names (init's system_prefix, timing_prefix)
-        "prefixes": {"system": "system", "timing": "timing", **(meta.get("prefixes") or {})},
+        # first segment of the system metric and timer names (init's
+        # system_prefix, timing_prefix)
+        "prefixes": {
+            "system": "system",
+            "timing": "timing",
+            **(meta.get("prefixes") or {}),
+        },
         "fork": meta.get("fork"),
         "inputs": meta.get("inputs") or [],
         "outputs": meta.get("outputs") or [],
@@ -255,8 +289,12 @@ def make_record(
         "alerts": meta.get("alerts") or [],
         "compacted": bool(meta.get("compacted")),
         "media_count": meta.get("media_count") or 0,
-        "jobs": [{**j, "status": effective_status(j)} for j in meta.get("jobs") or []],
-        # start, end and machine zone of each session, so the viewer can show machine time
+        "jobs": [
+            {**j, "status": effective_status(j)}
+            for j in meta.get("jobs") or []
+        ],
+        # start, end and machine zone of each session, so the viewer can show
+        # machine time
         "sessions": [
             {k: s[k] for k in _SESSION_KEYS if k in s}
             for s in meta.get("sessions") or []
@@ -277,24 +315,29 @@ class Catalog:
         cache: Folder for the SQLite cache; defaults to `cache_dir()`.
     """
 
-    def __init__(self, root: str | os.PathLike[str], cache: Path | None = None) -> None:
+    def __init__(
+        self, root: str | os.PathLike[str], cache: Path | None = None
+    ) -> None:
         self.root = Path(root).resolve()
         self.lock = threading.RLock()
         self.version = 0
         self._rows: dict[str, dict[str, Any]] = {}  # key -> record
-        self._state: dict[str, tuple[str, int, int]] = {}  # key -> (path, run_mtime, ann_mtime)
+        # key -> (path, run_mtime, ann_mtime)
+        self._state: dict[str, tuple[str, int, int]] = {}
         self._db = self._open_db(cache or cache_dir())
         self._load_db()
         self._last_full = 0.0
 
     # -- sqlite ---------------------------------------------------------------
     def _open_db(self, directory: Path) -> sqlite3.Connection:
-        """Open the cache for this root, dropping it if its schema version differs."""
+        """Open the cache for this root; drop it on a schema change."""
         digest = hashlib.sha1(str(self.root).encode("utf-8")).hexdigest()[:16]
 
         try:
             directory.mkdir(parents=True, exist_ok=True)
-            db = sqlite3.connect(directory / f"{digest}.sqlite", check_same_thread=False)
+            db = sqlite3.connect(
+                directory / f"{digest}.sqlite", check_same_thread=False
+            )
             version = db.execute("PRAGMA user_version").fetchone()[0]
 
             if version != SCHEMA_VERSION:
@@ -304,25 +347,32 @@ class Catalog:
             db = sqlite3.connect(":memory:", check_same_thread=False)
 
         db.execute(
-            "CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, path TEXT, project TEXT,"
+            "CREATE TABLE IF NOT EXISTS runs (key TEXT PRIMARY KEY, path "
+            "TEXT, project TEXT,"
             " record TEXT, run_mtime INTEGER, ann_mtime INTEGER)"
         )
         db.commit()
         return db
 
     def _load_db(self) -> None:
-        """Load cached records into memory, marking stale running runs as lost."""
+        """Load cached records, marking stale running runs as lost."""
         now = time.time()
 
-        for key, rel, _project, record, rm, am in self._db.execute("SELECT * FROM runs"):
+        for key, rel, _project, record, rm, am in self._db.execute(
+            "SELECT * FROM runs"
+        ):
             self._state[key] = (rel, rm, am)
             row = self._rows[key] = json.loads(record)
 
             for r in [row, *row.get("jobs", [])]:
-                if r["status"] == "running" and now - (r["heartbeat"] or 0) > STALE_AFTER_S:
+                if (
+                    r["status"] == "running"
+                    and now - (r["heartbeat"] or 0) > STALE_AFTER_S
+                ):
                     r["status"] = "lost"
 
-    # -- refresh ----------------------------------------------------------------
+    # -- refresh
+    # ----------------------------------------------------------------
     def refresh(self, full: bool = True) -> set[str]:
         """Re-stat run folders and re-read only those that changed.
 
@@ -346,7 +396,11 @@ class Catalog:
                 root = str(self.root)
 
                 for project, path in _find(root, 8):
-                    rel = path[len(root) + 1 :].replace(os.sep, "/") if path != root else "."
+                    rel = (
+                        path[len(root) + 1 :].replace(os.sep, "/")
+                        if path != root
+                        else "."
+                    )
                     name = os.path.basename(path)
                     key = name if name not in taken else rel
                     taken[name] = rel
@@ -369,12 +423,17 @@ class Catalog:
                     if row["status"] in ("running", "lost"):
                         path = self.path_of(key)
 
-                        if path and self._check(key, row["project"], str(path), row["path"]):
+                        if path and self._check(
+                            key, row["project"], str(path), row["path"]
+                        ):
                             changed.add(key)
                         elif (
                             row["status"] == "running"
                             and effective_status(
-                                {"status": "running", "heartbeat": row["heartbeat"]}
+                                {
+                                    "status": "running",
+                                    "heartbeat": row["heartbeat"],
+                                }
                             )
                             == "lost"
                         ):
@@ -388,11 +447,12 @@ class Catalog:
         return changed
 
     def _check(self, key: str, project: str, path: str, rel: str) -> bool:
-        """Re-read one run if its `run.json` or folder changed; return True if it did."""
+        """Re-read a run if its `run.json` or folder changed; True if so."""
         run_json = os.path.join(path, "run.json")
         ann_json = os.path.join(path, "annotations.json")
-        # annotations.json is always replaced atomically, which bumps the folder's mtime;
-        # so are the helper jobs' files, which bumps the mtime of `jobs/`
+        # annotations.json is always replaced atomically, which bumps the
+        # folder's mtime; so are the helper jobs' files, which bumps the mtime
+        # of `jobs/`
         rm, am = _mtime(run_json), _mtime(path)
 
         if rm == 0:
@@ -407,14 +467,18 @@ class Catalog:
 
         meta = _fs.read_json(run_json, None)
 
-        if meta is None:  # mid-write on a filesystem without atomic rename; next time
+        # mid-write on a filesystem without atomic rename; next time
+        if meta is None:
             return False
 
         merge_jobs(meta, read_jobs(path))
 
-        if "media_count" not in meta:  # written by older versions: any media pack counts
+        # written by older versions: any media pack counts
+        if "media_count" not in meta:
             meta["media_count"] = int(
-                bool(glob.glob(os.path.join(glob.escape(path), "media.r*.pack")))
+                bool(
+                    glob.glob(os.path.join(glob.escape(path), "media.r*.pack"))
+                )
             )
 
         ann = _fs.read_json(ann_json, {}) or {}
@@ -426,13 +490,16 @@ class Catalog:
             "INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?, ?, ?)",
             (key, rel, project, json.dumps(row, default=str), rm, am),
         )
-        # a heartbeat alone (a running run that logged nothing new) is not a change
-        # worth reloading every open run list for
-        return old_row is None or _without_heartbeat(old_row) != _without_heartbeat(row)
+        # a heartbeat alone (a running run that logged nothing new) is not a
+        # change worth reloading every open run list for
+        return old_row is None or _without_heartbeat(
+            old_row
+        ) != _without_heartbeat(row)
 
-    # -- access -----------------------------------------------------------------
+    # -- access
+    # -----------------------------------------------------------------
     def runs(self) -> list[dict[str, Any]]:
-        """Return every run record, with `collections` filled from the project folders.
+        """Return every run record, with `collections` filled in.
 
         Returns:
             The run records (see `make_record`).
@@ -440,21 +507,29 @@ class Catalog:
 
         with self.lock:
             rows = list(self._rows.values())
-            folders: dict[str, dict[str, list[str]]] = {}  # runs folder (rel) -> memberships
+            # runs folder (rel) -> memberships
+            folders: dict[str, dict[str, list[str]]] = {}
 
-            for row in rows:  # strings, not Paths: this runs for every run on every list
+            # strings, not Paths: this runs for every run on every list
+            for row in rows:
                 state = self._state.get(row["key"])
 
                 if state is None:
                     continue
 
                 rel = state[0]
-                parent = rel.rsplit("/", 1)[0] if "/" in rel else ("." if rel != "." else "..")
+                parent = (
+                    rel.rsplit("/", 1)[0]
+                    if "/" in rel
+                    else ("." if rel != "." else "..")
+                )
                 found = folders.get(parent)
 
                 if found is None:  # the project folder holds the runs folder
                     path = self.path_of(row["key"])
-                    found = folders[parent] = memberships(path.parent.parent) if path else {}
+                    found = folders[parent] = (
+                        memberships(path.parent.parent) if path else {}
+                    )
 
                 row["collections"] = found.get(row["id"], [])
 
@@ -465,7 +540,7 @@ class Catalog:
         return len(self._rows)
 
     def records(self) -> list[dict[str, Any]]:
-        """Return every run record as stored, without `collections` (cheaper than `runs`)."""
+        """Return every run record as stored, without `collections`."""
 
         with self.lock:
             return list(self._rows.values())
@@ -500,9 +575,10 @@ class Catalog:
     def project_dir(self, name: str) -> Path | None:
         """Return the folder of one project: the folder that holds its `runs/`.
 
-        The folder comes from the project's runs rather than from its name, so it is
-        right whatever folder the catalog was opened on, including a project's `runs/`
-        folder or a single run folder, where the project folder is above the root.
+        The folder comes from the project's runs rather than from its name, so
+        it is right whatever folder the catalog was opened on, including a
+        project's `runs/` folder or a single run folder, where the project
+        folder is above the root.
 
         Args:
             name: Project name, as `projects` reports it.
@@ -512,7 +588,10 @@ class Catalog:
         """
 
         with self.lock:
-            key = next((k for k, row in self._rows.items() if row["project"] == name), None)
+            key = next(
+                (k for k, row in self._rows.items() if row["project"] == name),
+                None,
+            )
 
         path = self.path_of(key) if key is not None else None
         return path.parent.parent if path is not None else None

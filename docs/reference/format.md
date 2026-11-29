@@ -568,8 +568,8 @@ projects:
 `{"queries": [{"name": "Crashed runs", "query": "where status = crashed"}, ...]}`
 
 Written atomically by the viewer's query bar, in the order the queries were
-saved; at most 200, with names of at most 200 characters and queries of at
-most 2000. A query that does not parse is refused when saving. Entries that
+saved or arranged in Manage queries; at most 200, with names of at most 200
+characters and queries of at most 2000. A query that does not parse is refused when saving. Entries that
 are not objects or have an empty `query` are skipped on reading, and a missing
 `name` falls back to the query. Safe to edit by hand or commit.
 

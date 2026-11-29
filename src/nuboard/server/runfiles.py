@@ -1,4 +1,4 @@
-"""The files of a run folder, as listed and previewed by the viewer's Files tab."""
+"""The files of a run folder, as the viewer's Files tab shows them."""
 
 from __future__ import annotations
 
@@ -11,15 +11,19 @@ from .. import _fs
 from .._fs import RUN_INTERNAL as _INTERNAL
 from .tensorfiles import SUFFIXES as TENSOR_SUFFIXES
 
-MAX_FILES = 20_000  # files listed per run; the count and size still cover every file
+# files listed per run; the count and size still cover every file
+MAX_FILES = 20_000
 SNIFF_FILES = 2_000  # files without a known suffix checked for text content
 TEXT_SUFFIXES = {
-    ".txt", ".log", ".md", ".rst", ".py", ".sh", ".yaml", ".yml", ".toml", ".json",
-    ".jsonl", ".csv", ".tsv", ".patch", ".diff", ".ini", ".cfg", ".conf", ".xml",
-    ".html", ".svg", ".js", ".ts", ".c", ".h", ".cpp", ".cu", ".lock", ".env", ".out", ".err",
+    ".txt", ".log", ".md", ".rst", ".py", ".sh", ".yaml", ".yml", ".toml",
+    ".json", ".jsonl", ".csv", ".tsv", ".patch", ".diff", ".ini", ".cfg",
+    ".conf", ".xml", ".html", ".svg", ".js", ".ts", ".c", ".h", ".cpp", ".cu",
+    ".lock", ".env", ".out", ".err",
 }  # fmt: skip
-IMAGE_SUFFIXES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-                  ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}  # fmt: skip
+IMAGE_SUFFIXES = {
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+    ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp",
+}  # fmt: skip
 
 MAX_PINS = 200
 _pins_lock = threading.Lock()
@@ -65,7 +69,8 @@ def looks_like_text(path: Path) -> bool:
     try:
         head.decode("utf-8")
     except UnicodeDecodeError as exc:
-        return exc.start > len(head) - 4  # a character cut at the end of the 4 KB
+        # a character cut at the end of the 4 KB
+        return exc.start > len(head) - 4
 
     return True
 
@@ -76,9 +81,9 @@ def list_files(run_dir: Path) -> dict[str, Any]:
     Symbolic links are skipped, so nothing outside the run folder is listed.
 
     Returns:
-        `files` (each with `path`, `size`, `mtime`, `kind` and `internal`: written
-        by NuBoard itself), `count` and `bytes` over every file, and `truncated`
-        when more than `MAX_FILES` exist.
+        `files` (each with `path`, `size`, `mtime`, `kind` and `internal`:
+        written by NuBoard itself), `count` and `bytes` over every file, and
+        `truncated` when more than `MAX_FILES` exist.
     """
     files: list[dict[str, Any]] = []
     count = 0
@@ -86,7 +91,9 @@ def list_files(run_dir: Path) -> dict[str, Any]:
     sniffed = 0
 
     for root, dirs, names in os.walk(run_dir, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not os.path.islink(os.path.join(root, d)))
+        dirs[:] = sorted(
+            d for d in dirs if not os.path.islink(os.path.join(root, d))
+        )
         base = Path(root)
 
         for name in sorted(names):
@@ -107,7 +114,11 @@ def list_files(run_dir: Path) -> dict[str, Any]:
                 continue
 
             rel = path.relative_to(run_dir).as_posix()
-            sniff = sniffed < SNIFF_FILES and not Path(name).suffix and st.st_size > 0
+            sniff = (
+                sniffed < SNIFF_FILES
+                and not Path(name).suffix
+                and st.st_size > 0
+            )
             sniffed += sniff
             files.append(
                 {
@@ -119,14 +130,20 @@ def list_files(run_dir: Path) -> dict[str, Any]:
                 }
             )
 
-    return {"files": files, "count": count, "bytes": total, "truncated": count > len(files)}
+    return {
+        "files": files,
+        "count": count,
+        "bytes": total,
+        "truncated": count > len(files),
+    }
 
 
 def read_pins(project_dir: Path) -> list[str]:
     """Return a project's pinned files from `pins.json`.
 
     A pin is a path inside a run folder (`files/config.yaml`) or a pattern
-    where `*` matches within a folder, `**` across folders and `?` one character.
+    where `*` matches within a folder, `**` across folders and `?` one
+    character.
     """
     data = _fs.read_json(project_dir / "pins.json", {}) or {}
     pins = data.get("pins") if isinstance(data, dict) else None
@@ -134,10 +151,14 @@ def read_pins(project_dir: Path) -> list[str]:
 
 
 def clean_pin(pin: str) -> str:
-    """Normalize a pin; raise ValueError for one that cannot name a run file."""
+    """Normalize a pin; ValueError for one that names no run file."""
     p = pin.strip().replace("\\", "/").strip("/")
 
-    if not p or len(p) > 512 or any(part in ("", ".", "..") for part in p.split("/")):
+    if (
+        not p
+        or len(p) > 512
+        or any(part in ("", ".", "..") for part in p.split("/"))
+    ):
         raise ValueError(f"not a path inside a run folder: {pin!r}")
 
     return p
@@ -150,13 +171,16 @@ def _valid_pin(pin: str) -> bool:
         return False
 
 
-def change_pins(project_dir: Path, add: str | None = None, remove: str | None = None) -> list[str]:
+def change_pins(
+    project_dir: Path, add: str | None = None, remove: str | None = None
+) -> list[str]:
     """Add and/or remove one pin in `pins.json` and return the pins as written.
 
     Each change re-reads the file, so pins added by others since are kept.
 
     Raises:
-        ValueError: If `add` is not a valid pin, or the project has `MAX_PINS` already.
+        ValueError: If `add` is not a valid pin, or the project has `MAX_PINS`
+            already.
         OSError: If `pins.json` cannot be written.
     """
 

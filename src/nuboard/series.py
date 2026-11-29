@@ -1,4 +1,4 @@
-"""NumPy helpers for zoom levels, downsampling, x-axis choice and group bands."""
+"""NumPy helpers: zoom levels, downsampling, x axes, group bands."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ MIN_LEVEL_POINTS = 512  # stop building levels below this many points
 ACTIVE_GAP_S = 300.0  # gaps longer than this do not count as active time
 
 
-def bucket_starts(x: np.ndarray, n_buckets: int, log: bool = False) -> np.ndarray:
+def bucket_starts(
+    x: np.ndarray, n_buckets: int, log: bool = False
+) -> np.ndarray:
     """Return the index of the first point of each bucket.
 
     Args:
@@ -28,10 +30,14 @@ def bucket_starts(x: np.ndarray, n_buckets: int, log: bool = False) -> np.ndarra
     n = len(x)
 
     if log and n > 1 and x[0] > 0 and x[-1] > x[0]:
-        edges = np.geomspace(float(x[0]), float(x[-1]), n_buckets, endpoint=False)
+        edges = np.geomspace(
+            float(x[0]), float(x[-1]), n_buckets, endpoint=False
+        )
         return np.unique(np.searchsorted(x, edges, "left")).astype(np.int64)
 
-    return np.unique(np.linspace(0, n, n_buckets, endpoint=False).astype(np.int64))
+    return np.unique(
+        np.linspace(0, n, n_buckets, endpoint=False).astype(np.int64)
+    )
 
 
 def bucket(
@@ -100,7 +106,9 @@ def zoom_levels(
 
     while len(steps) // LEVEL_FACTOR**k >= MIN_LEVEL_POINTS:
         nb = max(1, len(steps) // LEVEL_FACTOR**k)
-        idx = np.unique(np.linspace(0, len(steps), nb, endpoint=False).astype(np.int64))
+        idx = np.unique(
+            np.linspace(0, len(steps), nb, endpoint=False).astype(np.int64)
+        )
         s = steps[idx]
         t = times[idx]
         _, mean, lo, hi = bucket(steps, values, nb)
@@ -177,7 +185,15 @@ def aggregate(
 
     if not xs_nonempty:
         e = np.empty(0, "f8")
-        return {"x": e, "mean": e, "std": e, "min": e, "max": e, "median": e, "n": e}
+        return {
+            "x": e,
+            "mean": e,
+            "std": e,
+            "min": e,
+            "max": e,
+            "median": e,
+            "n": e,
+        }
 
     lo = min(float(x[0]) for x in xs_nonempty) if xmin is None else xmin
     hi = max(float(x[-1]) for x in xs_nonempty) if xmax is None else xmax
@@ -206,7 +222,8 @@ def aggregate(
         stack[i] = row
 
     with np.errstate(invalid="ignore"), warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN columns are expected
+        # all-NaN columns are expected
+        warnings.simplefilter("ignore", RuntimeWarning)
         return {
             "x": grid,
             "mean": np.nanmean(stack, axis=0),
@@ -250,7 +267,12 @@ def bucket_envelope(
     starts = bucket_starts(x, n_buckets, log)
 
     with np.errstate(invalid="ignore"):
-        return xb, mean, np.fmin.reduceat(lo, starts), np.fmax.reduceat(hi, starts)
+        return (
+            xb,
+            mean,
+            np.fmin.reduceat(lo, starts),
+            np.fmax.reduceat(hi, starts),
+        )
 
 
 def log_cut(x: np.ndarray, lo: float, hi: float, points: int) -> float:
@@ -275,7 +297,9 @@ def log_cut(x: np.ndarray, lo: float, hi: float, points: int) -> float:
     if len(x) < 2:
         return -np.inf
 
-    ratio = math.log(max(hi / lo, 10.0)) / (2 * max(points, 1)) if lo > 0 else 0.0
+    ratio = (
+        math.log(max(hi / lo, 10.0)) / (2 * max(points, 1)) if lo > 0 else 0.0
+    )
     coarse = np.flatnonzero(np.diff(x) > np.maximum(x[:-1], 0.0) * ratio)
 
     if not len(coarse):

@@ -1,4 +1,4 @@
-"""Collections: named, hand-picked sets of runs in `<project>/collections/<name>.json`.
+"""Collections: hand-picked sets of runs in `<project>/collections/`.
 
 A collection lists run ids, so it survives moving the project folder. It is
 plain JSON written atomically; deleting the file deletes the collection.
@@ -17,10 +17,16 @@ from . import _fs
 
 def _path(project_dir: Path, name: str) -> Path:
     """Return the JSON file of collection `name`, with the name sanitized."""
-    return project_dir / "collections" / f"{_fs.sanitize(name, 'collection')}.json"
+    return (
+        project_dir
+        / "collections"
+        / f"{_fs.sanitize(name, 'collection')}.json"
+    )
 
 
-def list_collections(project_dir: str | os.PathLike[str]) -> list[dict[str, Any]]:
+def list_collections(
+    project_dir: str | os.PathLike[str],
+) -> list[dict[str, Any]]:
     """List the collections of one project, sorted by file name.
 
     Files that are not a JSON object are skipped.
@@ -72,7 +78,11 @@ def save_collection(
     """
     project_dir = Path(project_dir)
     path = _path(project_dir, name)
-    data = _fs.read_json(path, None) or {"name": path.stem, "created": time.time(), "runs": []}
+    data = _fs.read_json(path, None) or {
+        "name": path.stem,
+        "created": time.time(),
+        "runs": [],
+    }
     gone = set(remove)
     runs = [r for r in data.get("runs") or [] if r not in gone]
 
@@ -130,7 +140,13 @@ def memberships(project_dir: str | os.PathLike[str]) -> dict[str, list[str]]:
 
     try:
         with os.scandir(folder) as it:
-            stamp = tuple(sorted(e.stat().st_mtime_ns for e in it if e.name.endswith(".json")))
+            stamp = tuple(
+                sorted(
+                    e.stat().st_mtime_ns
+                    for e in it
+                    if e.name.endswith(".json")
+                )
+            )
     except (FileNotFoundError, NotADirectoryError):
         return {}
 

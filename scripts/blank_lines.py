@@ -18,7 +18,16 @@ import itertools
 import sys
 from pathlib import Path
 
-BLOCKS = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try, ast.Match)
+BLOCKS = (
+    ast.If,
+    ast.For,
+    ast.AsyncFor,
+    ast.While,
+    ast.With,
+    ast.AsyncWith,
+    ast.Try,
+    ast.Match,
+)
 
 if sys.version_info >= (3, 11):
     BLOCKS = (*BLOCKS, ast.TryStar)
@@ -31,7 +40,11 @@ def _bodies(node: ast.AST) -> list[list[ast.stmt]]:
     for field in ("body", "orelse", "finalbody"):
         value = getattr(node, field, None)
 
-        if isinstance(value, list) and value and isinstance(value[0], ast.stmt):
+        if (
+            isinstance(value, list)
+            and value
+            and isinstance(value[0], ast.stmt)
+        ):
             out.append(value)
 
     for handler in getattr(node, "handlers", []):
@@ -50,14 +63,14 @@ def _start(stmt: ast.stmt) -> int:
 
 
 def missing_blank_lines(source: str) -> list[int]:
-    """Return the 0-based line indices that need a blank line inserted above them.
+    """Return the 0-based indices of lines that need a blank line above.
 
     Args:
         source: Python source code.
 
     Returns:
-        Sorted line indices, each the first line (or first attached comment) of a
-        statement that should be preceded by a blank line.
+        Sorted line indices, each the first line (or first attached comment) of
+        a statement that should be preceded by a blank line.
     """
     lines = source.splitlines()
     tree = ast.parse(source)
@@ -71,9 +84,9 @@ def missing_blank_lines(source: str) -> list[int]:
 
                 top = _start(stmt) - 1  # 0-based
 
-                while top - 1 > (prev.end_lineno or 0) - 1 and lines[top - 1].lstrip().startswith(
-                    "#"
-                ):
+                while top - 1 > (prev.end_lineno or 0) - 1 and lines[
+                    top - 1
+                ].lstrip().startswith("#"):
                     top -= 1
 
                 if top > 0 and lines[top - 1].strip():
@@ -96,7 +109,11 @@ def main(argv: list[str]) -> int:
     """Fix or check the given files and folders; return the exit code."""
     check = "--check" in argv
     paths = [Path(a) for a in argv if a != "--check"]
-    files = [f for p in paths for f in (sorted(p.rglob("*.py")) if p.is_dir() else [p])]
+    files = [
+        f
+        for p in paths
+        for f in (sorted(p.rglob("*.py")) if p.is_dir() else [p])
+    ]
     changed = []
 
     for path in files:

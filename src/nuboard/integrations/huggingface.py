@@ -25,10 +25,12 @@ from ._common import RunSlot, numbers, plain
 
 try:
     from transformers import TrainerCallback as _Base  # type: ignore[import-not-found]
-except ImportError:  # pragma: no cover - the callback only needs the method names
+# the callback only needs the method names
+except ImportError:  # pragma: no cover
     _Base = object
 
-# `logs` keys that start with these go to their own group, as in the Trainer's other loggers
+# `logs` keys that start with these go to their own group, as in the Trainer's
+# other loggers
 _GROUPS = ("eval_", "test_")
 
 
@@ -66,10 +68,11 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
 
     Args:
         project: Project name, as for `nb.init`.
-        run_name: Display name of the run. Defaults to `TrainingArguments.run_name`
-            when it was set.
+        run_name: Display name of the run. Defaults to
+            `TrainingArguments.run_name` when it was set.
         config: More settings to record, on top of the arguments.
-        dir: Root folder of the projects (default `$NUBOARD_DIR` or `./experiments`).
+        dir: Root folder of the projects (default `$NUBOARD_DIR` or
+            `./experiments`).
         log_model: True records the trainer's best checkpoint (or the last one
             saved) as a `"checkpoint"` artifact when training ends.
         model_name: Artifact name for `log_model`.
@@ -90,7 +93,12 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
         run: Run | None = None,
         **init_kwargs: Any,
     ) -> None:
-        self._kwargs = {"project": project, "run_name": run_name, "dir": dir, **init_kwargs}
+        self._kwargs = {
+            "project": project,
+            "run_name": run_name,
+            "dir": dir,
+            **init_kwargs,
+        }
         self._config = plain(config) if config is not None else {}
         self._slot = RunSlot(run, {**self._kwargs, "config": self._config})
         self._log_model = log_model
@@ -102,7 +110,9 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
         return self._slot.current
 
     # -- events -------------------------------------------------------------
-    def on_train_begin(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
+    def on_train_begin(
+        self, args: Any, state: Any, control: Any, **kwargs: Any
+    ) -> None:
         """Start the run with the arguments and the model's config."""
 
         if not getattr(state, "is_world_process_zero", True):
@@ -112,11 +122,14 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
         to_dict = getattr(args, "to_dict", None)
 
         if callable(to_dict):
-            config.update(plain(to_dict()))  # tokens are masked by `TrainingArguments.to_dict`
+            # tokens are masked by `TrainingArguments.to_dict`
+            config.update(plain(to_dict()))
 
         model_config = getattr(kwargs.get("model"), "config", None)
 
-        if model_config is not None and callable(getattr(model_config, "to_dict", None)):
+        if model_config is not None and callable(
+            getattr(model_config, "to_dict", None)
+        ):
             config["model"] = model_config.to_dict()
 
         trial = getattr(state, "trial_params", None)
@@ -128,7 +141,11 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
         name = self._kwargs.get("run_name")
         arg_name = getattr(args, "run_name", None)
 
-        if name is None and arg_name and arg_name != getattr(args, "output_dir", None):
+        if (
+            name is None
+            and arg_name
+            and arg_name != getattr(args, "output_dir", None)
+        ):
             name = arg_name
 
         run = self._slot.current
@@ -139,11 +156,17 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
             return
 
         if run is not None and not run.finished and not trial:
-            run.update_config(config)  # metrics were logged before training began
+            # metrics were logged before training began
+            run.update_config(config)
             return
 
-        self._slot.new()  # the first training, a new trial, or train() called again
-        self._slot.init_kwargs = {**self._kwargs, "run_name": name, "config": config}
+        # the first training, a new trial, or train() called again
+        self._slot.new()
+        self._slot.init_kwargs = {
+            **self._kwargs,
+            "run_name": name,
+            "config": config,
+        }
         self._slot.get()
 
     def on_log(
@@ -162,9 +185,13 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
         values = {scalar_name(k): v for k, v in numbers(logs).items()}
 
         if values:
-            self._slot.get().add_scalar(values, step=int(getattr(state, "global_step", 0)))
+            self._slot.get().add_scalar(
+                values, step=int(getattr(state, "global_step", 0))
+            )
 
-    def on_train_end(self, args: Any, state: Any, control: Any, **kwargs: Any) -> None:
+    def on_train_end(
+        self, args: Any, state: Any, control: Any, **kwargs: Any
+    ) -> None:
         """Record the checkpoint (with `log_model`) and finish the run."""
 
         if not getattr(state, "is_world_process_zero", True):
@@ -176,9 +203,9 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
             return
 
         if self._log_model:
-            path = getattr(state, "best_model_checkpoint", None) or _last_checkpoint(
-                getattr(args, "output_dir", None)
-            )
+            path = getattr(
+                state, "best_model_checkpoint", None
+            ) or _last_checkpoint(getattr(args, "output_dir", None))
 
             if path and os.path.exists(path):
                 metadata: dict[str, Any] = {"folder": os.path.basename(path)}
@@ -191,7 +218,12 @@ class NuBoardCallback(_Base):  # type: ignore[misc, valid-type]
                 if metric:
                     metadata["monitor"] = metric
 
-                run.add_artifact(self._model_name, path, type="checkpoint", metadata=metadata)
+                run.add_artifact(
+                    self._model_name,
+                    path,
+                    type="checkpoint",
+                    metadata=metadata,
+                )
 
         self._slot.finish()
 
@@ -223,7 +255,13 @@ def _last_checkpoint(output_dir: str | None) -> str | None:
     for name in os.listdir(output_dir):
         tail = name.removeprefix("checkpoint-")
 
-        if tail != name and tail.isdigit() and os.path.isdir(os.path.join(output_dir, name)):
+        if (
+            tail != name
+            and tail.isdigit()
+            and os.path.isdir(os.path.join(output_dir, name))
+        ):
             steps.append(int(tail))
 
-    return os.path.join(output_dir, f"checkpoint-{max(steps)}") if steps else None
+    return (
+        os.path.join(output_dir, f"checkpoint-{max(steps)}") if steps else None
+    )

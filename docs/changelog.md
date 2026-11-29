@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.35.0
+
+Saved queries you can manage in one place, the Python code brought to PEP 8
+at 79 columns, and two fixes from an audit. No new dependencies; run folders,
+`queries.json` and the public Python API are unchanged.
+
+- **Manage saved queries.** The query bar's **▾** menu has **Manage
+  queries…**: rename, edit and remove saved queries in one dialog, drag
+  them into the order the menu shows, and start from examples of useful
+  expressions, a page at a time (**Use** puts one in the bar, **Add to
+  mine** saves it), with a link to the query language docs. Every query is checked on **Save**, and one that
+  does not parse is refused with its name. `POST /api/queries` takes
+  `{"replace": [...]}` for this.
+- **Queries can start with `not`.** `not eval/acc exists` was refused
+  unless written as `where not eval/acc exists`.
+- **Sign-in stays on the server.** After signing in to a shared viewer, a
+  link whose path began with a tab or newline (`/%09/evil.example`) could
+  send the browser to another site. Such targets now go to `/`.
+- **Shortlist:** a checkpoint guessed to be from before a run's first
+  complete step no longer shows on that step's row (it is offered as the
+  nearest checkpoint instead), and checkpoint manifests are only read from
+  inside the served folder.
+- **New artifact version from a folder:** a folder that holds artifact
+  versions of its own (a project folder, say) is now refused as soon as its
+  path is typed, instead of after **Review**.
+- **PEP 8 at 79 columns.** Ruff now checks lines of 79 characters and the
+  pep8-naming rules, and every Python file was reformatted to fit: long
+  comments and docstrings rewrapped, docstring summaries kept to one line.
+  Internal exception classes now end in `Error` (for example
+  `HypothesisConflictError`); none of them is part of the public API.
+
 ## 0.34.0
 
 Suggestions in the query bar, several charts to a report at once, and the

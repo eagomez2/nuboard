@@ -16,7 +16,7 @@ from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
 
 class FrontendBuildHook(BuildHookInterface):
-    """Build hook that builds the frontend into the package's `static/` folder."""
+    """Build hook: build the frontend into the package's `static/` folder."""
 
     PLUGIN_NAME = "custom"
 
@@ -33,7 +33,8 @@ class FrontendBuildHook(BuildHookInterface):
             build_data: Hatch build data (not modified).
 
         Raises:
-            subprocess.CalledProcessError: If `pnpm install` or `pnpm build` fails.
+            subprocess.CalledProcessError: If `pnpm install` or `pnpm build`
+                fails.
         """
         root = Path(self.root)
         package = self.metadata.name.replace("-", "_")
@@ -52,6 +53,12 @@ class FrontendBuildHook(BuildHookInterface):
             return  # building from an sdist that already contains static/
 
         pnpm = shutil.which("pnpm")
-        cmd = [pnpm] if pnpm else [shutil.which("npx") or "npx", "--yes", "pnpm@10"]
-        subprocess.run([*cmd, "install", "--frozen-lockfile"], cwd=frontend, check=True)
+        cmd = (
+            [pnpm]
+            if pnpm
+            else [shutil.which("npx") or "npx", "--yes", "pnpm@10"]
+        )
+        subprocess.run(
+            [*cmd, "install", "--frozen-lockfile"], cwd=frontend, check=True
+        )
         subprocess.run([*cmd, "build"], cwd=frontend, check=True)

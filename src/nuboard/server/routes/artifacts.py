@@ -20,6 +20,7 @@ from starlette.routing import BaseRoute, Route
 from ... import _fs
 from ..._meta import NAME
 from ...artifacts import (
+    _VERSION_FILE_RE,
     UNLINKED,
     Artifact,
     add_artifact,
@@ -51,12 +52,15 @@ def routes(ctx: Context) -> list[BaseRoute]:
     meter = Meter(
         catalog.root,
         storage_projects,
-        lambda: [(r["key"], r["name"], catalog.root / r["path"]) for r in catalog.runs()],
+        lambda: [
+            (r["key"], r["name"], catalog.root / r["path"])
+            for r in catalog.runs()
+        ],
         ctx.cache_dir or default_cache_dir(),
     )
 
     async def storage(request: Request) -> Response:
-        """Return the disk use measured last, and the progress of a measurement under way.
+        """Return the disk use measured last, and any measurement's progress.
 
         `POST {"action": "start" | "resume" | "stop"}` starts a measurement,
         continues one that paused, or ends it keeping a partial result. Nothing
@@ -68,19 +72,23 @@ def routes(ctx: Context) -> list[BaseRoute]:
             action = body.get("action") if isinstance(body, dict) else None
 
             if action not in ("start", "resume", "stop"):
-                return JSON({"error": "action must be start, resume or stop"}, status_code=400)
+                return JSON(
+                    {"error": "action must be start, resume or stop"},
+                    status_code=400,
+                )
 
             getattr(meter, action)()
 
         return JSON(meter.status())
 
     # Manifests never change in place, so each is read once: a version with a
-    # million files would otherwise be parsed on every load of the Artifacts page.
+    # million files would otherwise be parsed on every load of the Artifacts
+    # page.
     summaries: dict[Path, tuple[tuple[int, int], dict[str, Any]]] = {}
     file_lists: dict[Path, tuple[tuple[int, int], list[dict[str, Any]]]] = {}
 
     def manifest_stamp(vdir: Path) -> tuple[int, int] | None:
-        """Return the manifest's modification time and size, or None if it is missing."""
+        """Return the manifest's mtime and size, or None if it is missing."""
 
         try:
             st = (vdir / "manifest.json").stat()
@@ -90,7 +98,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return (st.st_mtime_ns, st.st_size)
 
     def summary_of(vdir: Path) -> dict[str, Any]:
-        """Return a version's manifest without its file list, plus `file_count` and `size`."""
+        """Return a manifest without its file list, plus count and size."""
         stamp = manifest_stamp(vdir)
         cached = summaries.get(vdir)
 
@@ -109,16 +117,26 @@ def routes(ctx: Context) -> list[BaseRoute]:
             manifest = {}
 
         files = manifest.pop("files", None)
-        files = [f for f in files if isinstance(f, dict)] if isinstance(files, list) else []
+        files = (
+            [f for f in files if isinstance(f, dict)]
+            if isinstance(files, list)
+            else []
+        )
         size = 0
 
         for f in files:
             with contextlib.suppress(TypeError, ValueError):
                 size += int(f.get("size") or 0)
 
-        out = {"manifest": manifest, "file_count": len(files), "size": size, "problem": problem}
+        out = {
+            "manifest": manifest,
+            "file_count": len(files),
+            "size": size,
+            "problem": problem,
+        }
 
-        if stamp is not None and not problem:  # a half-written manifest is read again
+        # a half-written manifest is read again
+        if stamp is not None and not problem:
             summaries[vdir] = (stamp, out)
 
         return out
@@ -131,12 +149,13 @@ def routes(ctx: Context) -> list[BaseRoute]:
         of shared datasets. A run's `inputs` and `outputs` may point at another
         project (`project_path`, relative to the run's project).
 
-        Query parameter `project` limits the list to the artifacts of one project
-        and those its runs produced or used. Unlinked versions are listed too,
-        with `unlinked: true`.
+        Query parameter `project` limits the list to the artifacts of one
+        project and those its runs produced or used. Unlinked versions are
+        listed too, with `unlinked: true`.
 
-        Each manifest comes without its file list, which can be huge; `file_count`
-        and `size` sum it up, and `/api/artifacts/files` pages through it.
+        Each manifest comes without its file list, which can be huge;
+        `file_count` and `size` sum it up, and `/api/artifacts/files` pages
+        through it.
         """
         root = catalog.root.resolve()
         users: dict[tuple[str, str, int], list[str]] = {}
@@ -154,7 +173,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                     project: str | None = r["project"]
 
                     if ref.get("project_path") and run_path is not None:
-                        project = name_of(run_path.parent.parent / ref["project_path"])
+                        project = name_of(
+                            run_path.parent.parent / ref["project_path"]
+                        )
 
                     if project is not None:
                         k = (project, ref.get("artifact"), ref.get("version"))
@@ -169,7 +190,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
             if project is None:
                 continue
 
-            listed = sorted(version_folders(pdir), key=lambda v: (v[3], v[0], v[1]))
+            listed = sorted(
+                version_folders(pdir), key=lambda v: (v[3], v[0], v[1])
+            )
 
             for aname, version, vdir, unlinked in listed:
                 k = (project, aname, version)
@@ -181,7 +204,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 if not producer and pid and (project, pid) in by_id:
                     producer = [by_id[(project, pid)]]
 
-                linked = {project_of.get(key) for key in [*producer, *consumers]}
+                linked = {
+                    project_of.get(key) for key in [*producer, *consumers]
+                }
 
                 if want and want != project and want not in linked:
                     continue
@@ -217,17 +242,27 @@ def routes(ctx: Context) -> list[BaseRoute]:
             offset = max(int(q.get("offset") or 0), 0)
             limit = min(max(int(q.get("limit") or 1000), 1), 5000)
         except ValueError:
-            return JSON({"error": "version, offset and limit must be numbers"}, status_code=400)
+            return JSON(
+                {"error": "version, offset and limit must be numbers"},
+                status_code=400,
+            )
 
         if pdir is None or not name or name != _fs.sanitize(name, ""):
-            return JSON({"error": "unknown project or artifact"}, status_code=400)
+            return JSON(
+                {"error": "unknown project or artifact"}, status_code=400
+            )
 
-        base = pdir / "artifacts" / (UNLINKED if q.get("unlinked") == "1" else "")
+        base = (
+            pdir / "artifacts" / (UNLINKED if q.get("unlinked") == "1" else "")
+        )
         vdir = base / name / f"v{version}"
         stamp = manifest_stamp(vdir)
 
         if stamp is None:
-            return JSON({"error": f"no v{version} of artifact {name!r}"}, status_code=404)
+            return JSON(
+                {"error": f"no v{version} of artifact {name!r}"},
+                status_code=404,
+            )
 
         cached = file_lists.get(vdir)
 
@@ -239,24 +274,36 @@ def routes(ctx: Context) -> list[BaseRoute]:
             except (OSError, ValueError):
                 manifest = {}
 
-            listed = manifest.get("files") if isinstance(manifest, dict) else None
-            files = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
+            listed = (
+                manifest.get("files") if isinstance(manifest, dict) else None
+            )
+            files = (
+                [f for f in listed if isinstance(f, dict)]
+                if isinstance(listed, list)
+                else []
+            )
             file_lists.clear()  # keep only the version being browsed
             file_lists[vdir] = (stamp, files)
 
         find = (q.get("find") or "").strip().lower()
-        matched = [f for f in files if find in str(f.get("path", "")).lower()] if find else files
+        matched = (
+            [f for f in files if find in str(f.get("path", "")).lower()]
+            if find
+            else files
+        )
         page = matched[offset : offset + limit]
-        return JSON({"files": page, "total": len(files), "matched": len(matched)})
+        return JSON(
+            {"files": page, "total": len(files), "matched": len(matched)}
+        )
 
     def artifact_raw(request: Request) -> Response:
-        """Send one file of an artifact version, as `/api/runs/{key}/raw` sends a run file.
+        """Send one file of an artifact version, as `raw` sends a run file.
 
         Query parameters: `project`, `name`, `version`, `unlinked` (1 for an
         unlinked version), `path` (the file's path inside the version, as the
-        manifest lists it) and `download` (1 to save it even if it is an image).
-        Only files the manifest lists are sent; for a version stored by reference
-        they are read from the referenced folder.
+        manifest lists it) and `download` (1 to save it even if it is an
+        image). Only files the manifest lists are sent; for a version stored by
+        reference they are read from the referenced folder.
         """
         q = request.query_params
         pdir = artifact_project(q.get("project") or "")
@@ -270,7 +317,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if pdir is None or not name or name != _fs.sanitize(name, ""):
             return PlainTextResponse("unknown project or artifact", 400)
 
-        base = pdir / "artifacts" / (UNLINKED if q.get("unlinked") == "1" else "")
+        base = (
+            pdir / "artifacts" / (UNLINKED if q.get("unlinked") == "1" else "")
+        )
         vdir = base / name / f"v{version}"
 
         try:
@@ -281,7 +330,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if not isinstance(manifest, dict):
             return PlainTextResponse("not found", 404)
 
-        art = Artifact(name=name, version=version, path=vdir, manifest=manifest)
+        art = Artifact(
+            name=name, version=version, path=vdir, manifest=manifest
+        )
         rel = q.get("path") or ""
 
         if rel not in art:
@@ -295,10 +346,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return send_file(target, q.get("download") == "1")
 
     def artifact_source(raw: str) -> tuple[str, Path]:
-        """Return what to pass to `add_artifact` for a typed path, and the path it points at.
+        """Return what to pass to `add_artifact` for a typed path.
 
-        `~`, environment variables and absolute paths work as in the CLI; a relative
-        path is taken from the served folder.
+        `~`, environment variables and absolute paths work as in the CLI; a
+        relative path is taken from the served folder.
         """
         expanded = os.path.expanduser(os.path.expandvars(raw))
 
@@ -309,24 +360,35 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return str(target), target
 
     async def edit_body(request: Request) -> dict[str, Any] | Response:
-        """Return the JSON body of an artifact change, or the error response that refuses it."""
+        """Return an artifact change's JSON body, or the refusal response."""
 
         if not edit_artifacts:
-            hint = f"start the viewer with `{NAME} up --edit-artifacts` to change artifacts"
+            hint = (
+                f"start the viewer with `{NAME} up --edit-artifacts` to "
+                "change artifacts"
+            )
             return JSON({"error": hint}, status_code=403)
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
-        return body if isinstance(body, dict) else JSON({"error": "expected an object"}, 400)
+        return (
+            body
+            if isinstance(body, dict)
+            else JSON({"error": "expected an object"}, 400)
+        )
 
     async def artifact_check(request: Request) -> Response:
         """Check a path for a new artifact version (JSON body: `path`).
 
         Returns `resolved` (the absolute path), `exists`, `kind` (`file` or
-        `folder`), `files` and `size` (`partial` when the count stopped at 200,000
-        files or 3 seconds), or `error`.
+        `folder`), `files` and `size` (`partial` when the count stopped at
+        200,000 files or 3 seconds), or `error`. A folder that holds artifact
+        versions (a project folder, say) gets the `error` adding it would
+        give, so the form says so before the review.
         """
         body = await edit_body(request)
 
@@ -341,7 +403,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
         unset = re.search(r"\$\{?(\w+)", os.path.expandvars(raw))
 
         if unset:
-            return JSON({"error": f"{unset.group(1)} is not set on this machine"})
+            return JSON(
+                {"error": f"{unset.group(1)} is not set on this machine"}
+            )
 
         _, target = artifact_source(raw)
 
@@ -349,15 +413,26 @@ def routes(ctx: Context) -> list[BaseRoute]:
             """Count the files and bytes under `target`, within the limits."""
 
             if target.is_file():
-                return {"kind": "file", "files": 1, "size": target.stat().st_size, "partial": False}
+                return {
+                    "kind": "file",
+                    "files": 1,
+                    "size": target.stat().st_size,
+                    "partial": False,
+                }
 
             files = size = 0
+            nested: str | None = None
             todo = [target]
             deadline = time.monotonic() + 3
 
             while todo:
                 if files >= 200_000 or time.monotonic() > deadline:
-                    return {"kind": "folder", "files": files, "size": size, "partial": True}
+                    return {
+                        "kind": "folder",
+                        "files": files,
+                        "size": size,
+                        "partial": True,
+                    }
 
                 try:
                     with os.scandir(todo.pop()) as it:
@@ -367,12 +442,33 @@ def routes(ctx: Context) -> list[BaseRoute]:
                             elif e.is_file():
                                 files += 1
                                 size += e.stat().st_size
+
+                                if nested is None and _VERSION_FILE_RE.search(
+                                    Path(e.path).relative_to(target).as_posix()
+                                ):
+                                    nested = str(Path(e.path).parent)
                 except OSError:
                     continue
 
-            return {"kind": "folder", "files": files, "size": size, "partial": False}
+            out: dict[str, Any] = {
+                "kind": "folder",
+                "files": files,
+                "size": size,
+                "partial": False,
+            }
 
-        out: dict[str, Any] = {"resolved": str(target), "exists": target.exists()}
+            if nested is not None:
+                out["error"] = (
+                    f"{target} contains artifact versions ({nested}): pick "
+                    "a folder without one"
+                )
+
+            return out
+
+        out: dict[str, Any] = {
+            "resolved": str(target),
+            "exists": target.exists(),
+        }
 
         if target.exists():
             out.update(await run_in_threadpool(walk))
@@ -380,8 +476,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(out)
 
     def duplicate(name: str, version: int) -> Response:
-        """Refuse a version with the same files as the latest; the form offers to add it anyway."""
-        msg = f"these files are the same as {name}:v{version}, the latest version"
+        """Refuse a copy of the latest version; the form can add it anyway."""
+        msg = (
+            f"these files are the same as {name}:v{version}, the latest "
+            "version"
+        )
         return JSON({"error": msg, "duplicate_of": version}, status_code=409)
 
     async def artifact_add(request: Request) -> Response:
@@ -389,9 +488,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         JSON body: `project`, `name`, `path` (as for `artifact_check`), and
         optionally `type`, `description`, `metadata` (an object), `checksum`
-        (also hash every file) and `allow_duplicate`. Returns the new version as
-        `{project, name, version}`, or a 409 with `duplicate_of` when the files are
-        the same as the latest version's and `allow_duplicate` is not set.
+        (also hash every file) and `allow_duplicate`. Returns the new version
+        as `{project, name, version}`, or a 409 with `duplicate_of` when the
+        files are the same as the latest version's and `allow_duplicate` is not
+        set.
         """
         body = await edit_body(request)
 
@@ -406,7 +506,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
         kind = body.get("type") or None
 
         if pdir is None:
-            return JSON({"error": f"unknown project {project!r}"}, status_code=400)
+            return JSON(
+                {"error": f"unknown project {project!r}"}, status_code=400
+            )
 
         if not name:
             return JSON({"error": "enter a name"}, status_code=400)
@@ -414,8 +516,12 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if not raw:
             return JSON({"error": "enter a path"}, status_code=400)
 
-        if not isinstance(metadata, dict) or (kind is not None and not isinstance(kind, str)):
-            return JSON({"error": "metadata must be an object and type a string"}, 400)
+        if not isinstance(metadata, dict) or (
+            kind is not None and not isinstance(kind, str)
+        ):
+            return JSON(
+                {"error": "metadata must be an object and type a string"}, 400
+            )
 
         src, target = artifact_source(raw)
 
@@ -443,18 +549,23 @@ def routes(ctx: Context) -> list[BaseRoute]:
         except ValueError as exc:
             return JSON({"error": str(exc)}, status_code=400)
         except OSError as exc:
-            return JSON({"error": f"the version could not be added: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"the version could not be added: {exc}"},
+                status_code=409,
+            )
 
-        return JSON({"project": project, "name": art.name, "version": art.version})
+        return JSON(
+            {"project": project, "name": art.name, "version": art.version}
+        )
 
     async def artifact_promote(request: Request) -> Response:
-        """Add an artifact version from a file or folder of a run, in the run's project.
+        """Add an artifact version from a run's file or folder.
 
-        JSON body: `run` (run key), `path` (inside the run folder), `name`, `store`
-        (`copy`, the default, or `reference`), and optionally `type`,
+        JSON body: `run` (run key), `path` (inside the run folder), `name`,
+        `store` (`copy`, the default, or `reference`), and optionally `type`,
         `description`, `metadata` (an object), `checksum` and `allow_duplicate`
-        (as for `artifact_add`). A reference is stored relative to the project and
-        needs a run that is not running. Returns the new version as
+        (as for `artifact_add`). A reference is stored relative to the project
+        and needs a run that is not running. Returns the new version as
         `{project, name, version}`.
         """
         body = await edit_body(request)
@@ -477,10 +588,16 @@ def routes(ctx: Context) -> list[BaseRoute]:
             return JSON({"error": "enter a name"}, status_code=400)
 
         if store not in ("copy", "reference"):
-            return JSON({"error": "store must be copy or reference"}, status_code=400)
+            return JSON(
+                {"error": "store must be copy or reference"}, status_code=400
+            )
 
-        if not isinstance(metadata, dict) or (kind is not None and not isinstance(kind, str)):
-            return JSON({"error": "metadata must be an object and type a string"}, 400)
+        if not isinstance(metadata, dict) or (
+            kind is not None and not isinstance(kind, str)
+        ):
+            return JSON(
+                {"error": "metadata must be an object and type a string"}, 400
+            )
 
         rel = str(body.get("path") or "")
 
@@ -488,7 +605,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
             target = path_inside(run_dir, rel)
 
             if target is not None:
-                dup = await run_in_threadpool(same_as_latest, run_dir.parent.parent, name, target)
+                dup = await run_in_threadpool(
+                    same_as_latest, run_dir.parent.parent, name, target
+                )
 
                 if dup is not None:
                     return duplicate(name, dup)
@@ -508,12 +627,21 @@ def routes(ctx: Context) -> list[BaseRoute]:
         except (ValueError, FileNotFoundError) as exc:
             return JSON({"error": str(exc)}, status_code=400)
         except OSError as exc:
-            return JSON({"error": f"the version could not be added: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"the version could not be added: {exc}"},
+                status_code=409,
+            )
 
-        return JSON({"project": record["project"], "name": art.name, "version": art.version})
+        return JSON(
+            {
+                "project": record["project"],
+                "name": art.name,
+                "version": art.version,
+            }
+        )
 
     async def artifact_unlink(request: Request) -> Response:
-        """Unlink one version (`version`) or every version of an artifact, or restore one.
+        """Unlink one version (`version`) or all of an artifact, or restore.
 
         JSON body: `project`, `name`, `version` (omit to unlink all) and
         `restore` (true to move that version back). Nothing is deleted.
@@ -528,15 +656,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
         version = body.get("version")
 
         if pdir is None or not name or name != _fs.sanitize(name, ""):
-            return JSON({"error": "unknown project or artifact"}, status_code=400)
+            return JSON(
+                {"error": "unknown project or artifact"}, status_code=400
+            )
 
-        if version is not None and (not isinstance(version, int) or isinstance(version, bool)):
+        if version is not None and (
+            not isinstance(version, int) or isinstance(version, bool)
+        ):
             return JSON({"error": "version must be a number"}, status_code=400)
 
         try:
             if body.get("restore"):
                 if version is None:
-                    return JSON({"error": "name the version to restore"}, status_code=400)
+                    return JSON(
+                        {"error": "name the version to restore"},
+                        status_code=400,
+                    )
 
                 restore_artifact(pdir, name, version)
                 return JSON({"restored": [version]})
@@ -545,7 +680,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
         except FileNotFoundError as exc:
             return JSON({"error": str(exc)}, status_code=404)
         except OSError as exc:
-            return JSON({"error": f"could not move the version: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"could not move the version: {exc}"},
+                status_code=409,
+            )
 
     return [
         Route("/api/storage", storage, methods=["GET", "POST"]),

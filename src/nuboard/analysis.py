@@ -25,8 +25,8 @@ class RunHandle:
     """A run found on disk: metadata plus lazy access to its data.
 
     Attributes:
-        record: The run's catalog record, as the viewer sees it: id, name, status,
-            config, summary, tags, notes, property values and more.
+        record: The run's catalog record, as the viewer sees it: id, name,
+            status, config, summary, tags, notes, property values and more.
         path: The run's folder.
     """
 
@@ -50,7 +50,7 @@ class RunHandle:
 
     @property
     def summary(self) -> dict[str, Any]:
-        """Per-scalar summary from `run.json` (last value and step, min, max, counts)."""
+        """Per-scalar summary from `run.json` (last, step, min, max, count)."""
         return self.record["summary"]
 
     @property
@@ -80,8 +80,8 @@ class RunHandle:
         Raises:
             ValueError: If the project defines the property and the value does
                 not fit its type or options.
-            AnnotationsError: If `annotations.json` cannot be read, stays locked or
-                keeps changing; the file is left as it was.
+            AnnotationsError: If `annotations.json` cannot be read, stays
+                locked or keeps changing; the file is left as it was.
         """
 
         for field in read_fields(self.path.parent.parent):
@@ -109,8 +109,8 @@ class RunHandle:
         """Return the run's health alerts.
 
         Returns:
-            The alerts stored at compaction for a compacted, finished run; otherwise
-            alerts computed from the logs now.
+            The alerts stored at compaction for a compacted, finished run;
+            otherwise alerts computed from the logs now.
         """
 
         if self.record.get("compacted") and self.record["status"] != "running":
@@ -127,8 +127,8 @@ class RunHandle:
     def table(self, key: str, step: int | None = None) -> list[dict[str, Any]]:
         """Return a table logged with `Run.add_table`, one dict per row.
 
-        Media cells come back as `{"$cell": <media key>}`; read their bytes with
-        `reader().media(<media key>)`.
+        Media cells come back as `{"$cell": <media key>}`; read their bytes
+        with `reader().media(<media key>)`.
 
         Args:
             key: The table's key.
@@ -155,7 +155,7 @@ class RunHandle:
     def waveform(
         self, key: str, step: int | None = None
     ) -> tuple[np.ndarray, int, dict[str, np.ndarray], dict[str, Any]]:
-        """Return a waveform figure logged with `add_figure(key, nb.WaveformFigure(...))`.
+        """Return a waveform figure logged as an `nb.WaveformFigure`.
 
         Args:
             key: The figure's key.
@@ -175,7 +175,9 @@ class RunHandle:
         from ._waveform import bundle_metadata, read_stored
 
         reader = self.reader()
-        found = [e for e in reader.media(key) if e.meta.get("mime") == WAVEFORM_MIME]
+        found = [
+            e for e in reader.media(key) if e.meta.get("mime") == WAVEFORM_MIME
+        ]
 
         if step is not None:
             found = [e for e in found if e.step == step]
@@ -185,9 +187,16 @@ class RunHandle:
             raise KeyError(f"no waveform figure {key!r}{at} in run {self.id}")
 
         entry = found[-1]
-        item = {**entry.meta, "notes": self.audio_notes.get(f"{entry.key}@{entry.step}") or []}
+        item = {
+            **entry.meta,
+            "notes": self.audio_notes.get(f"{entry.key}@{entry.step}") or [],
+        }
         audio, rate, signals = read_stored(item, reader.read_media(entry))
-        run = {"id": self.id, "name": self.name, "project": self.record.get("project")}
+        run = {
+            "id": self.id,
+            "name": self.name,
+            "project": self.record.get("project"),
+        }
         meta = bundle_metadata(item, run=run, key=entry.key, step=entry.step)
         return audio, rate, signals, meta
 
@@ -207,7 +216,8 @@ class RunHandle:
         parts = []
 
         for m in names:
-            s, t, v = reader.scalars(m, rank, copy=False)  # Arrow tables are immutable
+            # Arrow tables are immutable
+            s, t, v = reader.scalars(m, rank, copy=False)
             parts.append(
                 pa.table(
                     {
@@ -232,7 +242,7 @@ class RunHandle:
         return pa.concat_tables(parts)
 
     def _repr_html_(self) -> str:
-        """The run's summary, shown by Jupyter when a cell ends with the run."""
+        """The run's summary, shown by Jupyter when a cell ends with it."""
         from .notebook import handle_html
 
         return handle_html(self)
@@ -245,8 +255,8 @@ class RunHandle:
 class Project:
     """All runs under a folder (a project, or a tree of projects).
 
-    Usually created with `load` or `Project.open`. The run list is read once, on
-    first use, and then cached.
+    Usually created with `load` or `Project.open`. The run list is read once,
+    on first use, and then cached.
 
     Args:
         root: Folder to search for runs.
@@ -257,13 +267,16 @@ class Project:
         self._runs: list[RunHandle] | None = None
 
     @classmethod
-    def open(cls, project: str | os.PathLike[str], dir: str | None = None) -> Project:
+    def open(
+        cls, project: str | os.PathLike[str], dir: str | None = None
+    ) -> Project:
         """Open a project by name, or any existing folder of runs by path.
 
         Args:
             project: A project name, or the path of an existing folder.
-            dir: Root folder holding the projects. Defaults to `$NUBOARD_DIR` or
-                `./experiments`. When given, `project` is always treated as a name.
+            dir: Root folder holding the projects. Defaults to `$NUBOARD_DIR`
+                or `./experiments`. When given, `project` is always treated as
+                a name.
 
         Returns:
             The project.
@@ -276,10 +289,11 @@ class Project:
         return cls(project_dir(project, dir))
 
     def runs(self, query: str | None = None) -> list[RunHandle]:
-        """Return the runs, optionally filtered with the viewer's query language.
+        """Return the runs, optionally filtered with the query language.
 
         Args:
-            query: A query such as `where status != crashed`. Defaults to every run.
+            query: A query such as `where status != crashed`. Defaults to every
+                run.
 
         Returns:
             The matching runs.
@@ -296,7 +310,11 @@ class Project:
                     if path != self.root.resolve()
                     else "."
                 )
-                self._runs.append(RunHandle(make_record(path.name, project, rel, meta, ann), path))
+                self._runs.append(
+                    RunHandle(
+                        make_record(path.name, project, rel, meta, ann), path
+                    )
+                )
 
             attach((h.record, h.path) for h in self._runs)
 
@@ -304,7 +322,10 @@ class Project:
             return list(self._runs)
 
         by_record = {id(h.record): h for h in self._runs}
-        return [by_record[id(r)] for r in parse(query).apply([h.record for h in self._runs])]
+        return [
+            by_record[id(r)]
+            for r in parse(query).apply([h.record for h in self._runs])
+        ]
 
     def run(self, run_id: str) -> RunHandle:
         """Return the run with the given id or folder name.
@@ -337,17 +358,18 @@ class Project:
 
         Args:
             key: The scalar's key.
-            group_by: A run field (e.g. `config.lr` or `group`) added as an extra
-                column named after it.
+            group_by: A run field (e.g. `config.lr` or `group`) added as an
+                extra column named after it.
             query: Filter for the runs, in the viewer's query language.
             rank: Which rank's logs to read.
 
         Returns:
-            A table with columns `run_id`, `name`, `step`, `time` and `value`, plus
-            `group_by` when given. Runs without the scalar are skipped.
+            A table with columns `run_id`, `name`, `step`, `time` and `value`,
+            plus `group_by` when given. Runs without the scalar are skipped.
         """
         cols: dict[str, list[Any]] = {"step": [], "time": [], "value": []}
-        runs: list[tuple[str, str, Any]] = []  # (id, name, group value) per run with data
+        # (id, name, group value) per run with data
+        runs: list[tuple[str, str, Any]] = []
 
         for h in self.runs(query):
             s, t, v = h.reader().scalars(key, rank, copy=False)
@@ -355,7 +377,13 @@ class Project:
             if not len(s):
                 continue
 
-            runs.append((h.id, h.name, resolve(h.record, group_by) if group_by else None))
+            runs.append(
+                (
+                    h.id,
+                    h.name,
+                    resolve(h.record, group_by) if group_by else None,
+                )
+            )
             cols["step"].append(s)
             cols["time"].append(t)
             cols["value"].append(v)
@@ -376,10 +404,15 @@ class Project:
 
         # one value per run, repeated by Arrow: no Python object per point
         which = pa.array(
-            np.repeat(np.arange(len(runs), dtype="i4"), [len(s) for s in cols["step"]])
+            np.repeat(
+                np.arange(len(runs), dtype="i4"),
+                [len(s) for s in cols["step"]],
+            )
         )
 
-        def per_point(values: list[Any], type_: pa.DataType | None = None) -> pa.Array:
+        def per_point(
+            values: list[Any], type_: pa.DataType | None = None
+        ) -> pa.Array:
             """Repeat one value per run over that run's points."""
             return pa.array(values, type_).take(which)
 
@@ -396,23 +429,25 @@ class Project:
 
             try:
                 data[group_by] = per_point(values)
-            except (pa.ArrowInvalid, pa.ArrowTypeError):  # mixed types, such as 0.001 and "auto"
+            # mixed types, such as 0.001 and "auto"
+            except (pa.ArrowInvalid, pa.ArrowTypeError):
                 data[group_by] = per_point(
-                    [None if v is None else str(v) for v in values], pa.string()
+                    [None if v is None else str(v) for v in values],
+                    pa.string(),
                 )
 
         return pa.table(data)
 
     def summary(self, query: str | None = None) -> pa.Table:
-        """Return one row per run with its config and the last value of each scalar.
+        """Return a row per run with its config and each scalar's last value.
 
         Args:
             query: Filter for the runs, in the viewer's query language.
 
         Returns:
-            A table with `run_id`, `name`, `status`, `project`, one `config.<key>`
-            column per flattened config key (non-scalar values as strings) and one
-            column per scalar holding its last value.
+            A table with `run_id`, `name`, `status`, `project`, one
+            `config.<key>` column per flattened config key (non-scalar values
+            as strings) and one column per scalar holding its last value.
         """
         rows = []
 
@@ -426,12 +461,18 @@ class Project:
 
             for k, v in _flatten(h.config).items():
                 row[f"config.{k}"] = (
-                    v if isinstance(v, (int, float, str, bool)) or v is None else str(v)
+                    v
+                    if isinstance(v, (int, float, str, bool)) or v is None
+                    else str(v)
                 )
 
             for m, s in h.summary.items():
                 last = s.get("last")
-                row[m] = float(last) if isinstance(last, (int, float, str)) else None
+                row[m] = (
+                    float(last)
+                    if isinstance(last, (int, float, str))
+                    else None
+                )
 
             rows.append(row)
 

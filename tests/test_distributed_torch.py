@@ -1,4 +1,4 @@
-"""Real multi-process runs with torch.distributed (gloo, CPU); skipped without torch."""
+"""Real multi-process runs with torch.distributed (gloo, CPU)."""
 
 from __future__ import annotations
 
@@ -25,8 +25,8 @@ SCRIPT = textwrap.dedent(
     pattern = sys.argv[1]
     run = None
 
-    if pattern == "every" or rank == 0:
-        run = nb.init("p", dir=sys.argv[2], capture_env=False, system_metrics=False,
+    if pattern == "every" or rank == 0: run = nb.init("p", dir=sys.argv[2],
+        capture_env=False, system_metrics=False,
                       capture_console=False)
 
     for step in range(3):
@@ -86,9 +86,12 @@ def _launch(tmp_path: Path, pattern: str, extra: dict[str, str]) -> list[str]:
 
     try:
         for p in procs:
-            stdout, stderr = p.communicate(timeout=60)  # the old broadcast hung here
+            # the old broadcast hung here
+            stdout, stderr = p.communicate(timeout=60)
             assert p.returncode == 0, stderr
-            out += [line for line in stdout.splitlines() if line.startswith("ID")]
+            out += [
+                line for line in stdout.splitlines() if line.startswith("ID")
+            ]
     finally:
         for p in procs:
             p.kill()
@@ -112,5 +115,6 @@ def test_init_on_every_rank_without_shared_id(tmp_path):
 
 def test_init_on_every_rank_with_shared_id_shares_the_folder(tmp_path):
     ids = _launch(tmp_path, "every", {"TORCHELASTIC_RUN_ID": "job-42"})
-    assert len({i.split()[2] for i in ids}) == 1  # both ranks report the same run id
+    # both ranks report the same run id
+    assert len({i.split()[2] for i in ids}) == 1
     assert len(list((tmp_path / "data" / "p" / "runs").iterdir())) == 1

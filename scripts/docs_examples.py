@@ -35,15 +35,27 @@ def examples(page: Path) -> list[str]:
 
 def run(code: str, cwd: Path) -> subprocess.CompletedProcess[str]:
     """Run one example with `cwd` as its working folder, in a new process."""
-    env = {**os.environ, "NUBOARD_DIR": str(cwd / "experiments"), "MPLBACKEND": "Agg"}
+    env = {
+        **os.environ,
+        "NUBOARD_DIR": str(cwd / "experiments"),
+        "MPLBACKEND": "Agg",
+    }
     return subprocess.run(
-        [sys.executable, "-c", code], cwd=cwd, env=env, capture_output=True, text=True
+        [sys.executable, "-c", code],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
 def main() -> int:
     """Run every example, stopping at the first failure."""
-    out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="docs-"))
+    out = (
+        Path(sys.argv[1])
+        if len(sys.argv) > 1
+        else Path(tempfile.mkdtemp(prefix="docs-"))
+    )
     out.mkdir(parents=True, exist_ok=True)
 
     for page in PAGES:
@@ -51,7 +63,10 @@ def main() -> int:
             res = run(code, out)
 
             if res.returncode:
-                print(f"{page.name} example {i} failed:\n{res.stderr}", file=sys.stderr)
+                print(
+                    f"{page.name} example {i} failed:\n{res.stderr}",
+                    file=sys.stderr,
+                )
                 return 1
 
             print(f"{page.name} example {i}: ok")

@@ -34,18 +34,25 @@ DEFAULT_ROOT: str = "experiments"
 
 
 def copyright_line(version: str, year: int | None = None) -> str:
-    """The line `NAME version` prints, e.g. `NuBoard 1.2.3 Copyright © 2026 … (MIT License)`.
+    """The line `NAME version` prints: name, version, copyright, license.
 
     Args:
         version: The package version.
-        year: The current year; defaults to today's, so the range grows on its own.
+        year: The current year; defaults to today's, so the range grows on its
+            own.
 
     Returns:
         The line, with the years as `2026` or a range such as `2026–2028`.
     """
     year = datetime.date.today().year if year is None else year
-    years = str(COPYRIGHT_SINCE) if year <= COPYRIGHT_SINCE else f"{COPYRIGHT_SINCE}–{year}"
-    return f"{DISPLAY_NAME} {version} Copyright © {years} {AUTHOR} (MIT License)"
+    years = (
+        str(COPYRIGHT_SINCE)
+        if year <= COPYRIGHT_SINCE
+        else f"{COPYRIGHT_SINCE}–{year}"
+    )
+    return (
+        f"{DISPLAY_NAME} {version} Copyright © {years} {AUTHOR} (MIT License)"
+    )
 
 
 def printable(text: str, encoding: str | None) -> str:
@@ -69,5 +76,9 @@ def printable(text: str, encoding: str | None) -> str:
         pass
 
     text = text.replace("©", "(c)").replace("–", "-")
-    plain = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    plain = "".join(
+        c
+        for c in unicodedata.normalize("NFKD", text)
+        if not unicodedata.combining(c)
+    )
     return plain.encode("ascii", "replace").decode("ascii")

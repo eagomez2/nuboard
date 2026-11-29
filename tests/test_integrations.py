@@ -1,4 +1,4 @@
-"""The Lightning logger and the Hugging Face callback, against stand-ins of both frameworks.
+"""The Lightning logger and the Hugging Face callback, on stand-ins.
 
 The stand-ins have only what the integrations use, so these tests need neither
 framework; `test_integrations_real.py` runs the real ones when installed.
@@ -50,7 +50,11 @@ def lightning(monkeypatch):
         def __init__(self):
             pass
 
-    for name in ("lightning", "lightning.pytorch", "lightning.pytorch.loggers"):
+    for name in (
+        "lightning",
+        "lightning.pytorch",
+        "lightning.pytorch.loggers",
+    ):
         _module(monkeypatch, name)
 
     _module(monkeypatch, "lightning.pytorch.utilities")
@@ -60,8 +64,14 @@ def lightning(monkeypatch):
         Logger=Logger,
         rank_zero_experiment=rank_zero_experiment,
     )
-    _module(monkeypatch, "lightning.pytorch.utilities.rank_zero", rank_zero_only=rank_zero_only)
-    monkeypatch.delitem(sys.modules, "nuboard.integrations.lightning", raising=False)
+    _module(
+        monkeypatch,
+        "lightning.pytorch.utilities.rank_zero",
+        rank_zero_only=rank_zero_only,
+    )
+    monkeypatch.delitem(
+        sys.modules, "nuboard.integrations.lightning", raising=False
+    )
     mod = importlib.import_module("nuboard.integrations.lightning")
     mod.rank_zero_only_stub = rank_zero_only
     yield mod
@@ -73,27 +83,38 @@ def _meta(run) -> dict:
 
 
 def _losses(run_path: Path, key: str) -> list[tuple[int, float]]:
-    table = nb.load(str(run_path.parent.parent)).run(run_path.name).scalars(key)
+    table = (
+        nb.load(str(run_path.parent.parent)).run(run_path.name).scalars(key)
+    )
     return list(zip(table["step"].to_pylist(), table["value"].to_pylist()))
 
 
 def test_import_nuboard_imports_no_framework():
     code = (
         "import sys, nuboard, nuboard.integrations;"
-        "bad = [m for m in ('lightning', 'pytorch_lightning', 'transformers', 'torch', 'IPython')"
+        "bad = [m for m in ('lightning', 'pytorch_lightning', "
+        "'transformers', 'torch', 'IPython')"
         " if m in sys.modules]; print(bad); sys.exit(1 if bad else 0)"
     )
     import subprocess
 
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
     assert out.returncode == 0, out.stdout + out.stderr
 
 
 def test_lightning_without_lightning_says_what_to_install(monkeypatch):
-    for name in ("lightning", "lightning.pytorch.loggers.logger", "pytorch_lightning"):
+    for name in (
+        "lightning",
+        "lightning.pytorch.loggers.logger",
+        "pytorch_lightning",
+    ):
         monkeypatch.setitem(sys.modules, name, None)  # blocks the import
 
-    monkeypatch.delitem(sys.modules, "nuboard.integrations.lightning", raising=False)
+    monkeypatch.delitem(
+        sys.modules, "nuboard.integrations.lightning", raising=False
+    )
 
     with pytest.raises(ImportError, match="pip install lightning"):
         importlib.import_module("nuboard.integrations.lightning")
@@ -105,7 +126,8 @@ def test_lightning_logs_metrics_and_hyperparameters(lightning):
     )
     assert logger.name == "pl"
     assert logger.save_dir is None
-    # Lightning asks for the version (to place checkpoints) before the hyperparameters
+    # Lightning asks for the version (to place checkpoints) before the
+    # hyperparameters
     version = logger.version
     run = logger.experiment
     assert version == run.id
@@ -114,7 +136,10 @@ def test_lightning_logs_metrics_and_hyperparameters(lightning):
     logger.log_hyperparams(Namespace(lr=0.01, optim=Namespace(name="adam")))
 
     for step in range(5):
-        logger.log_metrics({"train_loss": 1.0 / (step + 1), "epoch": 0, "note": "x"}, step=step)
+        logger.log_metrics(
+            {"train_loss": 1.0 / (step + 1), "epoch": 0, "note": "x"},
+            step=step,
+        )
 
     logger.save()
     logger.finalize("success")
@@ -141,7 +166,8 @@ def test_lightning_test_after_fit_resumes_the_same_run(lightning):
     logger.log_metrics({"loss": 1.0}, step=0)
     logger.finalize("success")
     first = logger.version
-    assert logger.version == first  # asking for the version does not resume the run
+    # asking for the version does not resume the run
+    assert logger.version == first
     logger.log_metrics({"test_acc": 0.9}, step=10)
     logger.finalize("success")
 
@@ -209,7 +235,9 @@ def test_lightning_log_model_adds_the_best_checkpoint(lightning, tmp_path):
 def hf(monkeypatch):
     """`nuboard.integrations.huggingface` without `transformers` installed."""
     monkeypatch.setitem(sys.modules, "transformers", None)
-    monkeypatch.delitem(sys.modules, "nuboard.integrations.huggingface", raising=False)
+    monkeypatch.delitem(
+        sys.modules, "nuboard.integrations.huggingface", raising=False
+    )
     yield importlib.import_module("nuboard.integrations.huggingface")
     sys.modules.pop("nuboard.integrations.huggingface", None)
 
@@ -223,12 +251,21 @@ class _Args:
         self.__dict__.update(extra)
 
     def to_dict(self):
-        return {"learning_rate": 5e-5, "per_device_train_batch_size": 8, "hub_token": "<HUB_TOKEN>"}
+        return {
+            "learning_rate": 5e-5,
+            "per_device_train_batch_size": 8,
+            "hub_token": "<HUB_TOKEN>",
+        }
 
 
 def _state(step=0, **extra):
     return types.SimpleNamespace(
-        **{"is_world_process_zero": True, "global_step": step, "trial_params": None, **extra}
+        **{
+            "is_world_process_zero": True,
+            "global_step": step,
+            "trial_params": None,
+            **extra,
+        }
     )
 
 
@@ -242,21 +279,34 @@ def test_hf_scalar_names(hf):
 def test_hf_logs_training_and_evaluation(hf):
     cb = hf.NuBoardCallback("glue", capture_env=False, config={"seed": 3})
     args = _Args()
-    model = types.SimpleNamespace(config=types.SimpleNamespace(to_dict=lambda: {"hidden": 32}))
+    model = types.SimpleNamespace(
+        config=types.SimpleNamespace(to_dict=lambda: {"hidden": 32})
+    )
     cb.on_init_end(args, _state(), None)  # events it does not use are ignored
     cb.on_train_begin(args, _state(), None, model=model)
     run = cb.run
 
     for step in (10, 20):
-        cb.on_log(args, _state(step), None, logs={"loss": 1 / step, "learning_rate": 1e-5})
+        cb.on_log(
+            args,
+            _state(step),
+            None,
+            logs={"loss": 1 / step, "learning_rate": 1e-5},
+        )
 
-    cb.on_log(args, _state(20), None, logs={"eval_loss": 0.4, "eval_runtime": 1.5, "x": "skip"})
+    cb.on_log(
+        args,
+        _state(20),
+        None,
+        logs={"eval_loss": 0.4, "eval_runtime": 1.5, "x": "skip"},
+    )
     cb.on_some_future_event(args, _state(), None)
     cb.on_train_end(args, _state(20), None)
 
     meta = _meta(run)
     assert meta["status"] == "finished"
-    assert meta["name"] != "out"  # run_name defaults to output_dir, which is not a name
+    # run_name defaults to output_dir, which is not a name
+    assert meta["name"] != "out"
     assert meta["config"] == {
         "learning_rate": 5e-5,
         "per_device_train_batch_size": 8,
@@ -292,7 +342,9 @@ def test_hf_each_trial_of_a_search_is_its_own_run(hf):
 
 def test_hf_other_processes_write_nothing(hf, tmp_path):
     cb = hf.NuBoardCallback("glue", capture_env=False)
-    state = types.SimpleNamespace(is_world_process_zero=False, global_step=1, trial_params=None)
+    state = types.SimpleNamespace(
+        is_world_process_zero=False, global_step=1, trial_params=None
+    )
     cb.on_train_begin(_Args(), state, None)
     cb.on_log(_Args(), state, None, logs={"loss": 1.0})
     cb.on_train_end(_Args(), state, None)
@@ -310,7 +362,9 @@ def test_hf_log_model_adds_the_last_checkpoint(hf, tmp_path):
     cb = hf.NuBoardCallback("glue", log_model=True, capture_env=False)
     args = _Args(output_dir=str(out))
     cb.on_train_begin(args, _state(), None)
-    cb.on_train_end(args, _state(40, best_model_checkpoint=None, best_metric=None), None)
+    cb.on_train_end(
+        args, _state(40, best_model_checkpoint=None, best_metric=None), None
+    )
     art = nb.get_artifact("glue/model:latest")
     assert art.manifest["metadata"] == {"folder": "checkpoint-40"}
     assert art.manifest["type"] == "checkpoint"

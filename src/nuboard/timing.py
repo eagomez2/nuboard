@@ -1,4 +1,4 @@
-"""Timers: how long parts of the training code take, logged as `timing/` scalars.
+"""Timers: how long parts of training take, as `timing/` scalars.
 
 `Run.timer(name)` returns a `Timer` that works as a context manager or as a
 start/stop handle. The name is the handle: the same name returns the same
@@ -7,8 +7,8 @@ timer, so a timer can start in one method and stop in another.
 Each stop is logged as one scalar under the run's timing prefix (`timing/` by
 default): its `time` is the wall-clock start of the span and its value the
 duration in seconds, so the viewer can rebuild when each span ran. A timer made
-with `accumulate=True` sums its spans instead and logs the total (and, under the
-hidden key `<name>` + `COUNT`, how many spans it summed) on `flush`.
+with `accumulate=True` sums its spans instead and logs the total (and, under
+the hidden key `<name>` + `COUNT`, how many spans it summed) on `flush`.
 """
 
 from __future__ import annotations
@@ -23,18 +23,21 @@ from ._meta import NAME
 if TYPE_CHECKING:
     from .run import Run
 
-COUNT = "\x1fcount"  # suffix of the hidden key holding an accumulated timer's span count
+# suffix of the hidden key holding an accumulated timer's span count
+COUNT = "\x1fcount"
 
 # A timer that logs every stop more often than this (points per second, over at
-# least `_FAST_MIN` points) gets a one-time warning suggesting `accumulate=True`.
+# least `_FAST_MIN` points) gets a one-time warning suggesting
+# `accumulate=True`.
 _FAST_RATE = 5.0
 _FAST_MIN = 50
 
 
 def cuda_sync() -> None:
-    """Wait for queued CUDA work, if PyTorch is already imported and using CUDA.
+    """Wait for queued CUDA work, if PyTorch is imported and on CUDA.
 
-    PyTorch is never imported here, so the logging side keeps no dependency on it.
+    PyTorch is never imported here, so the logging side keeps no dependency on
+    it.
     """
     torch = sys.modules.get("torch")
 
@@ -44,12 +47,13 @@ def cuda_sync() -> None:
     try:
         if torch.cuda.is_available() and torch.cuda.is_initialized():
             torch.cuda.synchronize()
-    except Exception:  # pragma: no cover - a broken CUDA setup must not stop training
+    # a broken CUDA setup must not stop training
+    except Exception:  # pragma: no cover
         pass
 
 
 class Timer:
-    """Measures how long a part of the training code takes and logs it to the run.
+    """Measures how long a part of the training code takes; logs it.
 
     Get one with `Run.timer`; `Timer.disabled` makes one that logs nothing.
 
@@ -57,9 +61,9 @@ class Timer:
     `start` and `stop`, which may be in different methods: `run.timer(name)`
     returns the same timer for the same name.
 
-    Starting a running timer restarts it and stopping a stopped one returns 0.0,
-    each with a one-time warning; neither raises, so a callback called in an
-    unexpected order never stops training.
+    Starting a running timer restarts it and stopping a stopped one returns
+    0.0, each with a one-time warning; neither raises, so a callback called in
+    an unexpected order never stops training.
 
     Attributes:
         name: The timer's name, such as `"train/epoch"` (without the prefix).
@@ -103,12 +107,16 @@ class Timer:
         self.accumulate = accumulate
         self.all_ranks = all_ranks
         self.sync = sync
-        self._t0: float | None = None  # perf_counter at start, None when stopped
+        # perf_counter at start, None when stopped
+        self._t0: float | None = None
         self._wall = 0.0  # wall-clock time at start
-        self._step: int | None = None  # step for the next log, from `Run.timer(name, step)`
-        self._total = 0.0  # accumulate mode: summed seconds since the last flush
+        # step for the next log, from `Run.timer(name, step)`
+        self._step: int | None = None
+        # accumulate mode: summed seconds since the last flush
+        self._total = 0.0
         self._count = 0
-        self._first = 0.0  # accumulate mode: wall-clock start of the first summed span
+        # accumulate mode: wall-clock start of the first summed span
+        self._first = 0.0
         self._logged = 0  # points logged, for the high-frequency warning
         self._logged_since = 0.0
         self._warned: set[str] = set()
@@ -129,7 +137,8 @@ class Timer:
         """
         return cls(None, name, name)
 
-    # -- measuring --------------------------------------------------------------
+    # -- measuring
+    # --------------------------------------------------------------
     @property
     def running(self) -> bool:
         """Whether the timer has been started and not stopped."""
@@ -148,7 +157,11 @@ class Timer:
         """
 
         if self._t0 is not None:
-            self._warn("start", f"{NAME}: timer {self.name!r} was already running; restarted it")
+            self._warn(
+                "start",
+                f"{NAME}: timer {self.name!r} was already running; "
+                "restarted it",
+            )
 
         if self.sync:
             cuda_sync()
@@ -158,18 +171,23 @@ class Timer:
         return self
 
     def stop(self, step: int | None = None) -> float:
-        """Stop the timer and log the span (or add it to the total with `accumulate`).
+        """Stop the timer and log the span (or add it, `accumulate`).
 
         Args:
-            step: Step to log at. Defaults to the one given to `Run.timer`, then
-                to the run's latest step.
+            step: Step to log at. Defaults to the one given to `Run.timer`,
+                then to the run's latest step.
 
         Returns:
-            The span's duration in seconds, or 0.0 if the timer was not running.
+            The span's duration in seconds, or 0.0 if the timer was not
+            running.
         """
 
         if self._t0 is None:
-            self._warn("stop", f"{NAME}: timer {self.name!r} was stopped without being started")
+            self._warn(
+                "stop",
+                f"{NAME}: timer {self.name!r} was stopped without being "
+                "started",
+            )
             return 0.0
 
         if self.sync:
@@ -223,9 +241,16 @@ class Timer:
         state = "running" if self._t0 is not None else "stopped"
         return f"Timer({self.key!r}, {state})"
 
-    # -- internals --------------------------------------------------------------
-    def _log(self, step: int | None, started: float, seconds: float, count: int | None) -> None:
-        """Hand one point to the run, which writes it (or not, on a rank that does not log)."""
+    # -- internals
+    # --------------------------------------------------------------
+    def _log(
+        self,
+        step: int | None,
+        started: float,
+        seconds: float,
+        count: int | None,
+    ) -> None:
+        """Hand one point to the run, which writes it if this rank logs."""
 
         if step is None:
             step = self._step
@@ -241,19 +266,23 @@ class Timer:
             self._check_rate()
 
     def _check_rate(self) -> None:
-        """Warn once when a non-accumulating timer logs many points per second."""
+        """Warn once when a timer logs many points per second."""
         self._logged += 1
 
         if self._logged == 1:
             self._logged_since = time.monotonic()
         elif self._logged % _FAST_MIN == 0 and "fast" not in self._warned:
-            rate = self._logged / max(time.monotonic() - self._logged_since, 1e-9)
+            rate = self._logged / max(
+                time.monotonic() - self._logged_since, 1e-9
+            )
 
             if rate > _FAST_RATE:
                 self._warn(
                     "fast",
-                    f"{NAME}: timer {self.name!r} logs about {rate:.0f} points per second; "
-                    f"for a timer around every batch use run.timer({self.name!r}, "
+                    f"{NAME}: timer {self.name!r} logs about {rate:.0f} "
+                    "points per second; "
+                    "for a timer around every batch use "
+                    f"run.timer({self.name!r}, "
                     "accumulate=True) and call flush() once per epoch",
                 )
 

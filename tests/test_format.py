@@ -1,4 +1,4 @@
-"""The event log: round trips, torn frames, corruption and incremental reads."""
+"""The event log: round trips, torn frames, corruption, increments."""
 
 from __future__ import annotations
 
@@ -20,7 +20,10 @@ def write_log(path, frames):
 
 def scalars(ids, steps, values, t=0.0):
     return fmt.scalars_frame(
-        array("I", ids), array("q", steps), array("d", [t] * len(ids)), array("d", values)
+        array("I", ids),
+        array("q", steps),
+        array("d", [t] * len(ids)),
+        array("d", values),
     )
 
 
@@ -57,7 +60,8 @@ def test_torn_final_frame_is_ignored_then_completed(tmp_path):
     log.update()
     assert list(log.series()["loss"][2]) == [1.0, 2.0]
 
-    with open(p, "ab") as f:  # the rest arrives (e.g. a slow network filesystem)
+    # the rest arrives (e.g. a slow network filesystem)
+    with open(p, "ab") as f:
         f.write(tail[len(tail) // 2 :])
 
     assert log.update()
@@ -70,7 +74,12 @@ def test_corrupt_frame_stops_reading(tmp_path):
     bad[-1] ^= 0xFF
     write_log(
         p,
-        [fmt.name_frame(0, "loss"), scalars([0], [1], [1.0]), bytes(bad), scalars([0], [6], [6.0])],
+        [
+            fmt.name_frame(0, "loss"),
+            scalars([0], [1], [1.0]),
+            bytes(bad),
+            scalars([0], [6], [6.0]),
+        ],
     )
     log = LogFile(p)
     log.update()

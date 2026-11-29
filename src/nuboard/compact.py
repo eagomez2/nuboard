@@ -1,4 +1,4 @@
-"""Compaction of a run's event logs into one `data.parquet` (needs PyArrow + NumPy).
+"""Compaction of a run's event logs into one `data.parquet`.
 
 Layout: rows sorted by metric, zoom level, rank, step; exactly one row group
 per (metric, level); a JSON row-group map in the file's key/value metadata so
@@ -52,17 +52,21 @@ def compact_run(path: str | os.PathLike[str]) -> Path:
     path = Path(path)
     reader = RunReader(path)
     reader._parquet_checked = True  # always decode the logs themselves
-    # Sizes taken before decoding: bytes written after this are not in the file,
-    # and they make the logs longer than recorded, so the viewer reads the logs
-    # instead. A torn frame at the end extends past these sizes too, so it is
-    # never counted as covered once its writer completes it.
+    # Sizes taken before decoding: bytes written after this are not in the
+    # file, and they make the logs longer than recorded, so the viewer reads
+    # the logs instead. A torn frame at the end extends past these sizes too,
+    # so it is never counted as covered once its writer completes it.
     sizes = reader.log_sizes()
     reader._read_logs()
     per_metric: dict[str, list[tuple[int, list[tuple[np.ndarray, ...]]]]] = {}
 
     for rank in reader.ranks():
-        for metric, (s, t, v) in reader.all_scalars(rank, bands=True, copy=False).items():
-            per_metric.setdefault(metric, []).append((rank, zoom_levels(s, t, v)))
+        for metric, (s, t, v) in reader.all_scalars(
+            rank, bands=True, copy=False
+        ).items():
+            per_metric.setdefault(metric, []).append(
+                (rank, zoom_levels(s, t, v))
+            )
 
     tables: list[pa.Table] = []
     row_groups: dict[str, list[list[int]]] = {}
@@ -104,7 +108,10 @@ def compact_run(path: str | os.PathLike[str]) -> Path:
         {
             "row_groups": json.dumps(row_groups),
             "metric_ranks": json.dumps(
-                {m: sorted(rank for rank, _ in ranks) for m, ranks in per_metric.items()}
+                {
+                    m: sorted(rank for rank, _ in ranks)
+                    for m, ranks in per_metric.items()
+                }
             ),
             "format_version": str(FORMAT_VERSION),
         }
@@ -119,7 +126,8 @@ def compact_run(path: str | os.PathLike[str]) -> Path:
                 row_group_size=max(1, table.num_rows),
             )
 
-    _fs.replace(tmp, target)  # retried while a viewer on Windows reads the old file
+    # retried while a viewer on Windows reads the old file
+    _fs.replace(tmp, target)
     meta = _fs.read_json(path / "run.json", {})
 
     if meta:

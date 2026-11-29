@@ -1,4 +1,4 @@
-"""Routes for project settings: collections, hypotheses, views, queries, fields, pins and more."""
+"""Routes for project settings: collections, boards, views, queries."""
 
 from __future__ import annotations
 
@@ -13,10 +13,14 @@ from starlette.routing import BaseRoute, Route
 
 from ... import _fs
 from ...collection import delete_collection, list_collections, save_collection
-from ...directions import DirectionConflict, change_direction, read_directions
+from ...directions import (
+    DirectionConflictError,
+    change_direction,
+    read_directions,
+)
 from ...hypotheses import (
     DEFAULT_BOARD,
-    HypothesisConflict,
+    HypothesisConflictError,
     HypothesisError,
     delete_board,
     delete_hypothesis,
@@ -56,7 +60,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     project_dir = ctx.project_dir
 
     def collections(request: Request) -> Response:
-        """Return the saved collections, optionally only those of the `project` query parameter."""
+        """Return the saved collections, optionally of one `project`."""
         out = []
         want = request.query_params.get("project")
 
@@ -67,28 +71,36 @@ def routes(ctx: Context) -> list[BaseRoute]:
             pdir = project_dir(p["name"])
 
             if pdir is not None:
-                out += [{**c, "project": p["name"]} for c in list_collections(pdir)]
+                out += [
+                    {**c, "project": p["name"]} for c in list_collections(pdir)
+                ]
 
         return JSON({"collections": out})
 
     async def collection_save(request: Request) -> Response:
-        """Create, update or delete a collection in each project its runs belong to.
+        """Create, update or delete a collection in each of its projects.
 
         The JSON body holds `name` (required), `add` and `remove` (run keys),
         `project` (also save it there when no run is given), `description` and
-        `delete` (delete the collection instead). Returns the saved collections.
+        `delete` (delete the collection instead). Returns the saved
+        collections.
         """
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
         name = str(body.get("name") or "").strip()
 
         if not name:
-            return JSON({"error": "a collection needs a name"}, status_code=400)
+            return JSON(
+                {"error": "a collection needs a name"}, status_code=400
+            )
 
-        # run keys are grouped by project; each project keeps its own collection file
+        # run keys are grouped by project; each project keeps its own
+        # collection file
         per_project: dict[str, tuple[list[str], list[str]]] = {}
 
         for field, slot in (("add", 0), ("remove", 1)):
@@ -96,7 +108,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 record = catalog.get(str(key))
 
                 if record is not None:
-                    per_project.setdefault(record["project"], ([], []))[slot].append(record["id"])
+                    per_project.setdefault(record["project"], ([], []))[
+                        slot
+                    ].append(record["id"])
 
         if body.get("project"):
             per_project.setdefault(str(body["project"]), ([], []))
@@ -119,7 +133,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
             saved.append(
                 {
                     **save_collection(
-                        pdir, name, add=add, remove=remove, description=body.get("description")
+                        pdir,
+                        name,
+                        add=add,
+                        remove=remove,
+                        description=body.get("description"),
                     ),
                     "project": project,
                 }
@@ -128,7 +146,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"collections": saved})
 
     def hypothesis_boards(request: Request) -> Response:
-        """Return the hypothesis boards of every project, or of the `project` query parameter.
+        """Return the hypothesis boards of every project, or of `project`.
 
         Each entry has `project`, `name`, `title` and `count` (hypotheses).
         """
@@ -147,7 +165,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"boards": out})
 
     def hypotheses(request: Request) -> Response:
-        """Return one hypothesis board of a project, with the runs and reports it refers to.
+        """Return a hypothesis board with the runs and reports it refers to.
 
         Query parameters: `project` (required) and `board` (a board name; by
         default the first board, or `main` when there is none yet). `boards`
@@ -177,14 +195,20 @@ def routes(ctx: Context) -> list[BaseRoute]:
             rid
             for h in data["hypotheses"]
             for rid in (
-                [r["id"] for r in h["runs"]] + [h["parent_run"]] + [a["run"] for a in h["also"]]
+                [r["id"] for r in h["runs"]]
+                + [h["parent_run"]]
+                + [a["run"] for a in h["also"]]
             )
             if rid
         }
         found: dict[str, Any] = {}
 
         for r in catalog.runs():
-            if r["project"] == name and r["id"] in wanted and r["id"] not in found:
+            if (
+                r["project"] == name
+                and r["id"] in wanted
+                and r["id"] not in found
+            ):
                 found[r["id"]] = {
                     "key": r["key"],
                     "id": r["id"],
@@ -226,7 +250,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if read_only_hypotheses:
             return _read_only("hypotheses")
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -243,41 +269,73 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         try:
             if isinstance(body.get("hypothesis"), dict):
-                base = body.get("base") if isinstance(body.get("base"), dict) else None
+                base = (
+                    body.get("base")
+                    if isinstance(body.get("base"), dict)
+                    else None
+                )
                 saved = save_hypothesis(
-                    pdir, body["hypothesis"], board, base=base, force=body.get("force") is True
+                    pdir,
+                    body["hypothesis"],
+                    board,
+                    base=base,
+                    force=body.get("force") is True,
                 )
                 return JSON({"hypothesis": saved})
 
             if body.get("delete"):
                 hid = str(body["delete"])
-                return JSON({"deleted": hid, "existed": delete_hypothesis(pdir, hid, board)})
+                return JSON(
+                    {
+                        "deleted": hid,
+                        "existed": delete_hypothesis(pdir, hid, board),
+                    }
+                )
 
             if isinstance(body.get("settings"), dict):
-                return JSON({"board": save_board(pdir, body["settings"], board)})
+                return JSON(
+                    {"board": save_board(pdir, body["settings"], board)}
+                )
 
             if body.get("delete_board") is True:
-                return JSON({"deleted_board": board, "existed": delete_board(pdir, board)})
-        except HypothesisConflict as exc:
+                return JSON(
+                    {
+                        "deleted_board": board,
+                        "existed": delete_board(pdir, board),
+                    }
+                )
+        except HypothesisConflictError as exc:
             return JSON(
-                {"error": str(exc), "conflict": exc.fields, "current": exc.current},
+                {
+                    "error": str(exc),
+                    "conflict": exc.fields,
+                    "current": exc.current,
+                },
                 status_code=409,
             )
         except HypothesisError as exc:
             return JSON({"error": str(exc)}, status_code=400)
 
         return JSON(
-            {"error": "send a hypothesis, settings, an id to delete or delete_board"},
+            {
+                "error": "send a hypothesis, settings, an id to delete or "
+                "delete_board"
+            },
             status_code=400,
         )
 
     def view_item(request: Request) -> Response:
         """Return a saved view of a project (`GET`) or delete it (`DELETE`).
 
-        Returns the view, or `{"deleted": <name>}`; an unknown view is a 404 error.
+        Returns the view, or `{"deleted": <name>}`; an unknown view is a 404
+        error.
         """
         pdir = project_dir(request.path_params["project"])
-        target = path_inside(pdir / "views", request.path_params["name"]) if pdir else None
+        target = (
+            path_inside(pdir / "views", request.path_params["name"])
+            if pdir
+            else None
+        )
 
         if target is None or not target.is_file() or target.suffix != ".json":
             return JSON({"error": "no such view"}, status_code=404)
@@ -289,13 +347,16 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(_fs.read_json(target, {}))
 
     async def view_save(request: Request) -> Response:
-        """Save a view (page and URL parameters) under the project's `views/` folder.
+        """Save a view (page and URL parameters) in the project's `views/`.
 
         The JSON body holds `project`, `name` and `state` (`page` and `params`;
-        the `cmp` and `tab` parameters are dropped). Returns the saved file name.
+        the `cmp` and `tab` parameters are dropped). Returns the saved file
+        name.
         """
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -304,29 +365,45 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if pdir is None:
             return JSON({"error": "unknown project"}, status_code=400)
 
-        name = _fs.sanitize(str(body.get("name", "view")).removesuffix(".json"), "view") + ".json"
+        name = (
+            _fs.sanitize(
+                str(body.get("name", "view")).removesuffix(".json"), "view"
+            )
+            + ".json"
+        )
         (pdir / "views").mkdir(exist_ok=True)
         state = body.get("state") or {}
-        params = {k: v for k, v in (state.get("params") or {}).items() if k not in ("cmp", "tab")}
+        params = {
+            k: v
+            for k, v in (state.get("params") or {}).items()
+            if k not in ("cmp", "tab")
+        }
         _fs.atomic_write_json(
-            pdir / "views" / name, {"page": state.get("page", "charts"), "params": params}
+            pdir / "views" / name,
+            {"page": state.get("page", "charts"), "params": params},
         )
         return JSON({"saved": name})
 
     queries_file = catalog.root / QUERIES_FILE
 
     def read_queries() -> list[dict[str, str]]:
-        """Return the saved queries of the workspace, skipping malformed entries."""
+        """Return the saved queries of the workspace, skipping bad entries."""
         got = _fs.read_json(queries_file, {})
         items = got.get("queries") if isinstance(got, dict) else None
         out = []
 
         for q in items if isinstance(items, list) else []:
-            if isinstance(q, dict) and isinstance(q.get("query"), str) and q["query"].strip():
+            if (
+                isinstance(q, dict)
+                and isinstance(q.get("query"), str)
+                and q["query"].strip()
+            ):
                 name = q.get("name")
                 out.append(
                     {
-                        "name": name if isinstance(name, str) and name.strip() else q["query"],
+                        "name": name
+                        if isinstance(name, str) and name.strip()
+                        else q["query"],
                         "query": q["query"],
                     }
                 )
@@ -334,18 +411,23 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return out
 
     def queries_get(request: Request) -> Response:
-        """Return the saved queries of the workspace (`queries.json` in the root folder)."""
+        """Return the saved queries of the workspace (`queries.json`)."""
         return JSON({"queries": read_queries()})
 
     async def queries_save(request: Request) -> Response:
         """Add a saved query or delete one, and return the saved queries.
 
-        The JSON body is `{"add": {"name": ..., "query": ...}}` or `{"delete": <query>}`.
-        Adding a query that is saved already renames it. A query that does not parse is
-        refused, and so are names and queries longer than the limits below.
+        The JSON body is `{"add": {"name": ..., "query": ...}}`, `{"delete":
+        <query>}` or `{"replace": [{"name": ..., "query": ...}, ...]}`, which
+        writes the whole list in its order (the query bar's Manage queries
+        dialog). Adding a query that is saved already renames it. A query that
+        does not parse is refused, and so are names and queries longer than the
+        limits below.
         """
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -353,31 +435,76 @@ def routes(ctx: Context) -> list[BaseRoute]:
         body = body if isinstance(body, dict) else {}
         add = body.get("add")
 
-        if isinstance(add, dict):
-            query = str(add.get("query", "")).strip()
-            name = str(add.get("name", "")).strip() or query
+        def checked(entry: object) -> dict[str, str] | str:
+            """Return a trimmed `{"name", "query"}`, or why it is refused."""
+
+            if not isinstance(entry, dict):
+                return "each saved query is an object with a name and a query"
+
+            query = str(entry.get("query", "")).strip()
+            name = str(entry.get("name", "")).strip() or query
 
             if not query:
-                return JSON({"error": "the query is empty"}, status_code=400)
+                return "the query is empty"
 
             if len(query) > MAX_QUERY or len(name) > MAX_QUERY_NAME:
-                return JSON({"error": "the name or the query is too long"}, status_code=400)
+                return "the name or the query is too long"
 
             try:
                 parse(query)
             except QueryError as exc:
-                return JSON({"error": f"not a valid query: {exc}"}, status_code=400)
+                return f"not a valid query: {exc}"
 
+            return {"name": name, "query": query}
+
+        if isinstance(body.get("replace"), list):
+            items = []
+
+            for entry in body["replace"]:
+                got = checked(entry)
+
+                if isinstance(got, str):
+                    label = (
+                        entry.get("name") if isinstance(entry, dict) else None
+                    )
+                    what = (
+                        f'"{label}": '
+                        if isinstance(label, str) and label.strip()
+                        else ""
+                    )
+                    return JSON({"error": what + got}, status_code=400)
+
+                # the same query twice keeps its first name and place
+                if all(q["query"] != got["query"] for q in items):
+                    items.append(got)
+
+            if len(items) > MAX_QUERIES:
+                return JSON(
+                    {"error": f"at most {MAX_QUERIES} saved queries"},
+                    status_code=400,
+                )
+        elif isinstance(add, dict):
+            got = checked(add)
+
+            if isinstance(got, str):
+                return JSON({"error": got}, status_code=400)
+
+            name, query = got["name"], got["query"]
             items = [q for q in items if q["query"] != query]
 
             if len(items) >= MAX_QUERIES:
-                return JSON({"error": f"at most {MAX_QUERIES} saved queries"}, status_code=400)
+                return JSON(
+                    {"error": f"at most {MAX_QUERIES} saved queries"},
+                    status_code=400,
+                )
 
             items.append({"name": name, "query": query})
         elif isinstance(body.get("delete"), str):
             items = [q for q in items if q["query"] != body["delete"]]
         else:
-            return JSON({"error": "expected add or delete"}, status_code=400)
+            return JSON(
+                {"error": "expected add, delete or replace"}, status_code=400
+            )
 
         _fs.atomic_write_json(queries_file, {"queries": items})
         return JSON({"queries": items})
@@ -388,9 +515,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"fields": read_fields(pdir) if pdir else []})
 
     async def fields_save(request: Request) -> Response:
-        """Replace a project's property definitions (JSON body: `project`, `fields`)."""
+        """Replace a project's property definitions (`project`, `fields`)."""
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -412,9 +541,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"pins": read_pins(pdir) if pdir else []})
 
     async def pins_save(request: Request) -> Response:
-        """Pin or unpin one file of a project (JSON body: `project`, and `add` or `remove`)."""
+        """Pin or unpin a project file (`project`, and `add` or `remove`)."""
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -435,12 +566,15 @@ def routes(ctx: Context) -> list[BaseRoute]:
         except ValueError as exc:
             return JSON({"error": str(exc)}, status_code=400)
         except OSError as exc:
-            return JSON({"error": f"pins.json could not be saved: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"pins.json could not be saved: {exc}"},
+                status_code=409,
+            )
 
         return JSON({"pins": pins})
 
     def directions_get(request: Request) -> Response:
-        """Return the directions set in every project, as `{project: {name: "min" | "max"}}`."""
+        """Return the directions of every project: `{project: {name: dir}}`."""
         out: dict[str, dict[str, str]] = {}
 
         for p in catalog.projects():
@@ -455,16 +589,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def directions_save(request: Request) -> Response:
         """Set or clear one direction of a project.
 
-        JSON body: `project`, `name`, `direction` (`min`, `max` or null) and `expect`, what the
-        viewer last saw for it (`min`, `max` or null). When the file says otherwise, someone
-        changed it meanwhile: nothing is written and the answer is 409 with the `current` value.
-        Refused (403) when the viewer was started with `--read-only-directions`.
+        JSON body: `project`, `name`, `direction` (`min`, `max` or null) and
+        `expect`, what the viewer last saw for it (`min`, `max` or null). When
+        the file says otherwise, someone changed it meanwhile: nothing is
+        written and the answer is 409 with the `current` value. Refused (403)
+        when the viewer was started with `--read-only-directions`.
         """
 
         if lock_directions:
-            return JSON({"error": "directions are locked on this viewer"}, status_code=403)
+            return JSON(
+                {"error": "directions are locked on this viewer"},
+                status_code=403,
+            )
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -483,20 +623,26 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 str(direction) if direction is not None else None,
                 *(() if expect is _NO_EXPECT else (expect,)),
             )
-        except DirectionConflict as exc:
-            return JSON({"error": str(exc), "current": exc.current}, status_code=409)
+        except DirectionConflictError as exc:
+            return JSON(
+                {"error": str(exc), "current": exc.current}, status_code=409
+            )
         except ValueError as exc:
             return JSON({"error": str(exc)}, status_code=400)
         except OSError as exc:
-            return JSON({"error": f"directions.json could not be saved: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"directions.json could not be saved: {exc}"},
+                status_code=409,
+            )
 
         return JSON({"directions": directions})
 
     def sweep_settings_get(request: Request) -> Response:
-        """Return the Sweeps settings of the `project` query parameter (`<project>/sweeps.json`).
+        """Return the Sweeps settings of `project` (`sweeps.json`).
 
-        `hide` is a filter in the syntax of the settings filter (`!seed !.path`):
-        parameters it lets through are offered, the others are hidden.
+        `hide` is a filter in the syntax of the settings filter (`!seed
+        !.path`): parameters it lets through are offered, the others are
+        hidden.
         """
         pdir = project_dir(request.query_params.get("project", ""))
         data = _fs.read_json(pdir / "sweeps.json", {}) if pdir else {}
@@ -504,9 +650,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"hide": hide if isinstance(hide, str) else ""})
 
     async def sweep_settings_save(request: Request) -> Response:
-        """Save the Sweeps hide rules of a project (JSON body: `project`, `hide`)."""
+        """Save the Sweeps hide rules of a project (`project`, `hide`)."""
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
@@ -518,14 +666,20 @@ def routes(ctx: Context) -> list[BaseRoute]:
         hide = " ".join(str(body.get("hide") or "").split())
 
         if len(hide) > 1000:
-            return JSON({"error": "hide rules are at most 1000 characters"}, status_code=400)
+            return JSON(
+                {"error": "hide rules are at most 1000 characters"},
+                status_code=400,
+            )
 
         try:
             data = _fs.read_json(pdir / "sweeps.json", {}) or {}
             data = {**(data if isinstance(data, dict) else {}), "hide": hide}
             _fs.atomic_write_json(pdir / "sweeps.json", data)
         except OSError as exc:
-            return JSON({"error": f"sweeps.json could not be saved: {exc}"}, status_code=409)
+            return JSON(
+                {"error": f"sweeps.json could not be saved: {exc}"},
+                status_code=409,
+            )
 
         return JSON({"hide": hide})
 
@@ -540,7 +694,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         Route("/api/hypotheses", hypotheses),
         Route("/api/hypotheses", hypothesis_save, methods=["POST"]),
         Route("/api/views", view_save, methods=["POST"]),
-        Route("/api/views/{project:path}/{name}", view_item, methods=["GET", "DELETE"]),
+        Route(
+            "/api/views/{project:path}/{name}",
+            view_item,
+            methods=["GET", "DELETE"],
+        ),
         Route("/api/queries", queries_get),
         Route("/api/queries", queries_save, methods=["POST"]),
         Route("/api/fields", fields_get),

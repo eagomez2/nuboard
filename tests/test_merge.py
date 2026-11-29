@@ -10,7 +10,7 @@ from nuboard.cli import main
 
 
 def make_run(root, name, *, data=None, uses=None, project="proj"):
-    """Log a finished run in `root/project`, optionally adding or using artifact `corpus`."""
+    """Log a finished run in `root/project`, adding or using `corpus`."""
 
     with nb.init(project, dir=root, run_name=name, capture_env=False) as run:
         run.add_scalar({"loss": 1.0}, step=0)
@@ -25,10 +25,16 @@ def make_run(root, name, *, data=None, uses=None, project="proj"):
 
 
 def by_kind(plan, kind):
-    return [(a.op, a.name.split(" ")[0], a.detail) for a in plan.actions if a.kind == kind]
+    return [
+        (a.op, a.name.split(" ")[0], a.detail)
+        for a in plan.actions
+        if a.kind == kind
+    ]
 
 
-def test_runs_missing_in_dest_are_copied_and_a_second_merge_does_nothing(tmp_path):
+def test_runs_missing_in_dest_are_copied_and_a_second_merge_does_nothing(
+    tmp_path,
+):
     a, b = tmp_path / "a", tmp_path / "b"
     shared = make_run(a, "shared")
     shutil.copytree(shared, b / "proj" / "runs" / shared.name)
@@ -38,7 +44,8 @@ def test_runs_missing_in_dest_are_copied_and_a_second_merge_does_nothing(tmp_pat
     assert sorted(by_kind(p, "run")) == sorted(
         [("+", new.name, "copied"), ("=", shared.name, "identical")]
     )
-    assert (a / "proj" / "runs" / new.name).exists() is False  # planning writes nothing
+    # planning writes nothing
+    assert (a / "proj" / "runs" / new.name).exists() is False
 
     merge.apply(p)
     assert (a / "proj" / "runs" / new.name / "run.json").exists()
@@ -46,7 +53,9 @@ def test_runs_missing_in_dest_are_copied_and_a_second_merge_does_nothing(tmp_pat
     assert merge.plan(b, a).changes == []
 
 
-def test_a_clashing_artifact_version_is_renumbered_and_copied_runs_repointed(tmp_path):
+def test_a_clashing_artifact_version_is_renumbered_and_copied_runs_repointed(
+    tmp_path,
+):
     a, b = tmp_path / "a", tmp_path / "b"
     (tmp_path / "x.txt").write_text("from a")
     (tmp_path / "y.txt").write_text("from b, different")
@@ -56,19 +65,33 @@ def test_a_clashing_artifact_version_is_renumbered_and_copied_runs_repointed(tmp
 
     p = merge.plan(b, a)
     assert by_kind(p, "artifact") == [
-        ("!", "corpus:v1", "copied as v2 (DEST has a different v1); copied runs repointed")
+        (
+            "!",
+            "corpus:v1",
+            "copied as v2 (DEST has a different v1); copied runs repointed",
+        )
     ]
     merge.apply(p)
 
-    manifest = json.loads((a / "proj/artifacts/corpus/v2/manifest.json").read_text())
+    manifest = json.loads(
+        (a / "proj/artifacts/corpus/v2/manifest.json").read_text()
+    )
     assert manifest["version"] == 2
-    meta = json.loads((a / "proj" / "runs" / user.name / "run.json").read_text())
+    meta = json.loads(
+        (a / "proj" / "runs" / user.name / "run.json").read_text()
+    )
     assert meta["inputs"][0]["version"] == 2
-    assert json.loads((user / "run.json").read_text())["inputs"][0]["version"] == 1  # SRC untouched
+    # SRC untouched
+    assert (
+        json.loads((user / "run.json").read_text())["inputs"][0]["version"]
+        == 1
+    )
     assert merge.plan(b, a).changes == []  # v1 of b is now known as a's v2
 
 
-def test_a_merge_killed_mid_copy_does_not_block_the_next_one(tmp_path, monkeypatch):
+def test_a_merge_killed_mid_copy_does_not_block_the_next_one(
+    tmp_path, monkeypatch
+):
     a, b = tmp_path / "a", tmp_path / "b"
     (tmp_path / "x.txt").write_text("data")
     run = make_run(b, "prep", data=tmp_path / "x.txt")
@@ -84,15 +107,23 @@ def test_a_merge_killed_mid_copy_does_not_block_the_next_one(tmp_path, monkeypat
     later = time.time() + 7 * 3600  # the next merge, hours later
     monkeypatch.setattr("nuboard.artifacts.time.time", lambda: later)
     merge.apply(plan)
-    assert json.loads((a / "proj" / "runs" / run.name / "run.json").read_text())["name"] == "prep"
-    assert (a / "proj" / "artifacts" / "corpus" / "v1" / "manifest.json").exists()
+    assert (
+        json.loads((a / "proj" / "runs" / run.name / "run.json").read_text())[
+            "name"
+        ]
+        == "prep"
+    )
+    assert (
+        a / "proj" / "artifacts" / "corpus" / "v1" / "manifest.json"
+    ).exists()
     assert not tmp.exists()
 
 
 def test_a_merge_leaves_a_copy_another_merge_is_still_making(tmp_path):
     a, b = tmp_path / "a", tmp_path / "b"
     run = make_run(b, "prep")
-    busy = a / "proj" / merge.TMP / run.name  # another merge's copy, still being written
+    # another merge's copy, still being written
+    busy = a / "proj" / merge.TMP / run.name
     busy.mkdir(parents=True)
     (busy / "run.json").write_text("{")
 
@@ -101,7 +132,9 @@ def test_a_merge_leaves_a_copy_another_merge_is_still_making(tmp_path):
     assert (busy / "run.json").read_text() == "{"  # untouched
 
 
-def test_a_copy_that_fails_leaves_nothing_in_the_staging_folder(tmp_path, monkeypatch):
+def test_a_copy_that_fails_leaves_nothing_in_the_staging_folder(
+    tmp_path, monkeypatch
+):
     a, b = tmp_path / "a", tmp_path / "b"
     run = make_run(b, "prep")
     copyfile = shutil.copyfile
@@ -116,7 +149,8 @@ def test_a_copy_that_fails_leaves_nothing_in_the_staging_folder(tmp_path, monkey
 
     monkeypatch.setattr(shutil, "copyfile", disk_full)
 
-    with pytest.raises(shutil.Error):  # copytree collects the errors of its files
+    # copytree collects the errors of its files
+    with pytest.raises(shutil.Error):
         merge.apply(merge.plan(b, a))
 
     assert copied
@@ -130,7 +164,9 @@ def test_identical_artifacts_are_skipped(tmp_path):
     make_run(a, "prep", data=tmp_path / "x.txt")
     make_run(b, "prep", data=tmp_path / "x.txt")
 
-    assert by_kind(merge.plan(b, a), "artifact") == [("=", "corpus:v1", "identical, skipped")]
+    assert by_kind(merge.plan(b, a), "artifact") == [
+        ("=", "corpus:v1", "identical, skipped")
+    ]
 
 
 def test_a_run_that_differs_on_both_sides_is_a_conflict(tmp_path):
@@ -144,7 +180,9 @@ def test_a_run_that_differs_on_both_sides_is_a_conflict(tmp_path):
     (copy / "files" / "only-b.txt").write_text("b")
 
     p = merge.plan(b, a)
-    assert by_kind(p, "run") == [("!", run.name, "same id, different files: skipped")]
+    assert by_kind(p, "run") == [
+        ("!", run.name, "same id, different files: skipped")
+    ]
     assert p.conflicts and not p.changes
 
 
@@ -213,7 +251,9 @@ def test_running_runs_are_skipped_unless_asked(tmp_path):
         p = merge.plan(b, a)
         assert by_kind(p, "run")[0][:1] == ("!",)
         assert p.conflicts
-        assert by_kind(merge.plan(b, a, include_running=True), "run")[0][0] == "+"
+        assert (
+            by_kind(merge.plan(b, a, include_running=True), "run")[0][0] == "+"
+        )
     finally:
         run.finish()
 
@@ -241,19 +281,36 @@ def test_project_files_are_combined_or_copied_next_to_dest(tmp_path):
     put(
         b,
         "fields.json",
-        {"fields": [{"name": "verdict", "type": "bool"}, {"name": "gpu", "type": "number"}]},
+        {
+            "fields": [
+                {"name": "verdict", "type": "bool"},
+                {"name": "gpu", "type": "number"},
+            ]
+        },
     )
     put(a, "directions.json", {"directions": {"score": "max"}})
-    put(b, "directions.json", {"directions": {"score": "min", "train/loss": "min"}})
+    put(
+        b,
+        "directions.json",
+        {"directions": {"score": "min", "train/loss": "min"}},
+    )
 
     p = merge.plan(b, a)
     assert by_kind(p, "report") == [
         ("+", "reports/new.md", "new"),
-        ("!", "reports/notes.md", "both differ: SRC's saved as notes-from-b.md"),
+        (
+            "!",
+            "reports/notes.md",
+            "both differ: SRC's saved as notes-from-b.md",
+        ),
     ]
     assert by_kind(p, "view") == [("=", "views/v.json", "identical")]
-    assert by_kind(p, "collection") == [("~", "collections/best.json", "1 run id added")]
-    assert by_kind(p, "sweeps.json") == [("~", "sweeps.json", "hide rules combined: !seed !path")]
+    assert by_kind(p, "collection") == [
+        ("~", "collections/best.json", "1 run id added")
+    ]
+    assert by_kind(p, "sweeps.json") == [
+        ("~", "sweeps.json", "hide rules combined: !seed !path")
+    ]
     assert (
         "!",
         "fields.json",
@@ -264,7 +321,8 @@ def test_project_files_are_combined_or_copied_next_to_dest(tmp_path):
         (
             "!",
             "directions.json",
-            "better lower on one side, higher on the other, DEST's kept: score",
+            "better lower on one side, higher on the other, DEST's kept: "
+            "score",
         ),
     ]
     merge.apply(p)
@@ -273,11 +331,20 @@ def test_project_files_are_combined_or_copied_next_to_dest(tmp_path):
     assert (reports / "notes.md").read_text() == "# A"
     assert (reports / "notes-from-b.md").read_text() == "# B"
     assert (reports / "files" / "abc.png").exists()
-    assert json.loads((a / "proj/collections/best.json").read_text())["runs"] == [rid_a, rid_b]
-    assert json.loads((a / "proj/sweeps.json").read_text()) == {"hide": "!seed !path"}
-    names = [f["name"] for f in json.loads((a / "proj/fields.json").read_text())["fields"]]
+    assert json.loads((a / "proj/collections/best.json").read_text())[
+        "runs"
+    ] == [rid_a, rid_b]
+    assert json.loads((a / "proj/sweeps.json").read_text()) == {
+        "hide": "!seed !path"
+    }
+    names = [
+        f["name"]
+        for f in json.loads((a / "proj/fields.json").read_text())["fields"]
+    ]
     assert names == ["verdict", "gpu"]
-    directions = json.loads((a / "proj/directions.json").read_text())["directions"]
+    directions = json.loads((a / "proj/directions.json").read_text())[
+        "directions"
+    ]
     assert directions == {"score": "max", "train/loss": "min"}
     again = merge.plan(b, a)
     assert [a.name for a in again.changes] == []
@@ -293,13 +360,17 @@ def test_annotations_of_the_same_run_are_combined(tmp_path):
     run = make_run(a, "r")
     copy = b / "proj" / "runs" / run.name
     shutil.copytree(run, copy)
-    (run / "annotations.json").write_text(json.dumps({"tags": ["x"], "notes": "old"}))
+    (run / "annotations.json").write_text(
+        json.dumps({"tags": ["x"], "notes": "old"})
+    )
     (copy / "annotations.json").write_text(
         json.dumps({"tags": ["y"], "starred": True, "notes": "new"})
     )
 
     p = merge.plan(b, a)
-    assert by_kind(p, "annotations") == [("~", run.name, "notes, tags and stars combined")]
+    assert by_kind(p, "annotations") == [
+        ("~", run.name, "notes, tags and stars combined")
+    ]
     merge.apply(p)
     assert json.loads((run / "annotations.json").read_text()) == {
         "tags": ["x", "y"],
@@ -314,7 +385,7 @@ def test_a_change_after_the_plan_stops_the_merge(tmp_path):
     p = merge.plan(b, a)
     make_run(b, "r2")
 
-    with pytest.raises(merge.StalePlan):
+    with pytest.raises(merge.StalePlanError):
         merge.apply(p)
 
     assert not (a / "proj").exists()

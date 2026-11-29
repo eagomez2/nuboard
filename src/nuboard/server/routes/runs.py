@@ -1,4 +1,4 @@
-"""Routes for the run list, one run's details, files and timers, annotations and scalars."""
+"""Routes for the run list, run details, files, annotations, scalars."""
 
 from __future__ import annotations
 
@@ -15,7 +15,12 @@ from starlette.responses import (
 from starlette.routing import BaseRoute, Route
 
 from ... import __version__, _fs
-from ..._annotations import AnnotationsError, StaleEdit, check_expected, update_annotations
+from ..._annotations import (
+    AnnotationsError,
+    StaleEditError,
+    check_expected,
+    update_annotations,
+)
 from ..._meta import FORMAT_VERSION, NAME
 from ...artifacts import (
     UNLINKED,
@@ -56,7 +61,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
     # -- routes ---------------------------------------------------------------
     async def info(request: Request) -> Response:
-        """Return the app name and versions, the root folder and the projects with saved views."""
+        """Return the app name, versions, root folder and projects."""
         root_path = catalog.root
         home = Path.home()
 
@@ -68,7 +73,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
         projects = []
 
         for p in catalog.projects():
-            pdir = catalog.root if p["name"] == catalog.root.name else catalog.root / p["name"]
+            pdir = (
+                catalog.root
+                if p["name"] == catalog.root.name
+                else catalog.root / p["name"]
+            )
             views = (
                 sorted(v.name for v in (pdir / "views").glob("*.json"))
                 if (pdir / "views").exists()
@@ -124,7 +133,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         if project:
             rows = [
-                r for r in rows if r["project"] == project or r["project"].startswith(project + "/")
+                r
+                for r in rows
+                if r["project"] == project
+                or r["project"].startswith(project + "/")
             ]
 
         try:
@@ -156,7 +168,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         )
 
     def run_detail(request: Request) -> Response:
-        """Return one run's record, metadata, files, ranks, media keys and annotations.
+        """Return a run's record, metadata, files, ranks, media, annotations.
 
         Artifact versions in the metadata's `inputs` and `outputs` that were
         unlinked get `unlinked: true`.
@@ -175,7 +187,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         files_dir = path / "files"
         files = (
-            sorted(p.relative_to(files_dir).as_posix() for p in files_dir.rglob("*") if p.is_file())
+            sorted(
+                p.relative_to(files_dir).as_posix()
+                for p in files_dir.rglob("*")
+                if p.is_file()
+            )
             if files_dir.exists()
             else []
         )
@@ -191,7 +207,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 info["count"] += 1
 
             for text in reader.texts(latest=True):
-                info = media_keys.setdefault(text.key, {"kind": "text", "count": 0})
+                info = media_keys.setdefault(
+                    text.key, {"kind": "text", "count": 0}
+                )
                 info["count"] += 1
 
         timing = False
@@ -231,7 +249,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(store.timing(key, rank) or {})
 
     def run_timing_spans(request: Request) -> Response:
-        """Return the spans of one step of a run (query parameter `step`; default the last)."""
+        """Return the spans of one step of a run (`step`; default the last)."""
         key = request.path_params["key"]
         record_or_404(key)
         raw = request.query_params.get("step")
@@ -246,7 +264,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
     def run_file(request: Request) -> Response:
         """Return a file from the run's `files/` folder as text (2 MB at most).
 
-        The first 2 MB, or with `tail=1` the last 2 MB, as for a long console log.
+        The first 2 MB, or with `tail=1` the last 2 MB, as for a long console
+        log.
         """
         key = request.path_params["key"]
         record_or_404(key)
@@ -260,7 +279,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return text_part(target, request.query_params.get("tail") == "1")
 
     def run_folder_file(request: Request) -> Path | None:
-        """The file a request names inside a run folder, or None (also for symlinks out)."""
+        """The file a request names inside a run folder, or None."""
         key = request.path_params["key"]
         record_or_404(key)
         path = catalog.path_of(key)
@@ -269,7 +288,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return target if target is not None and target.is_file() else None
 
     def run_tree(request: Request) -> Response:
-        """List every file of a run folder with its size, date and kind (for the Files tab)."""
+        """List a run folder's files with size, date and kind (Files tab)."""
         key = request.path_params["key"]
         record_or_404(key)
         path = catalog.path_of(key)
@@ -277,7 +296,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(list_files(path))
 
     def run_text(request: Request) -> Response:
-        """Return any file of a run folder as text: its first (or with `tail=1` last) 2 MB."""
+        """Return a run file as text: its first (or `tail=1` last) 2 MB."""
         target = run_folder_file(request)
 
         if target is None:
@@ -286,7 +305,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return text_part(target, request.query_params.get("tail") == "1")
 
     def run_raw(request: Request) -> Response:
-        """Send a run file as is; `download=1` saves it even if it is an image."""
+        """Send a run file as is; `download=1` saves even an image."""
         target = run_folder_file(request)
 
         if target is None:
@@ -295,7 +314,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return send_file(target, request.query_params.get("download") == "1")
 
     async def run_inspect(request: Request) -> Response:
-        """Describe the tensors in a checkpoint or array file of a run, without loading them."""
+        """Describe the tensors in a checkpoint or array file, unloaded."""
         target = run_folder_file(request)
 
         if target is None:
@@ -304,7 +323,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON(await run_in_threadpool(inspect_file, target))
 
     async def annotate(request: Request) -> Response:
-        """Update annotations of one run (`PATCH`) or of the runs in `keys` (`POST`).
+        """Update annotations of one run (`PATCH`) or of `keys` (`POST`).
 
         The JSON body holds `patch` with any of `starred`, `archived`,
         `reviewed`, `notes`, `tags` and `fields`. Fields are merged key by key;
@@ -312,17 +331,21 @@ def routes(ctx: Context) -> list[BaseRoute]:
         records.
 
         An optional `expect` maps run keys to the values the edit started from
-        (`notes`, and `fields` by name). A run whose values changed since is not
-        saved: the reply is a 409 with `conflicts`, its current values by key,
-        and `updated`, the runs that were saved.
+        (`notes`, and `fields` by name). A run whose values changed since is
+        not saved: the reply is a 409 with `conflicts`, its current values by
+        key, and `updated`, the runs that were saved.
         """
 
-        if not request.headers.get("content-type", "").startswith("application/json"):
+        if not request.headers.get("content-type", "").startswith(
+            "application/json"
+        ):
             return PlainTextResponse("expected application/json", 415)
 
         body = await request.json()
         keys = body.get("keys") or (
-            [request.path_params["key"]] if "key" in request.path_params else []
+            [request.path_params["key"]]
+            if "key" in request.path_params
+            else []
         )
         raw: dict[str, Any] = dict(body.get("patch") or {})
         fields_raw = raw.pop("fields", None)
@@ -333,21 +356,28 @@ def routes(ctx: Context) -> list[BaseRoute]:
         }
         fields_patch: dict[str, Any] = {}
 
-        if isinstance(fields_raw, dict):  # merged key by key; null removes a field
+        # merged key by key; null removes a field
+        if isinstance(fields_raw, dict):
             fields_patch = {
                 str(k)[:64]: v
                 for k, v in fields_raw.items()
                 if v is None
                 or isinstance(v, (str, int, float, bool))
-                or (isinstance(v, list) and all(isinstance(x, str) for x in v))  # tags
+                # tags
+                or (isinstance(v, list) and all(isinstance(x, str) for x in v))
             }
 
-        if fields_patch:  # values must fit their project's property definitions
-            projects = {(catalog.get(k) or {}).get("project") for k in keys} - {None}
+        # values must fit their project's property definitions
+        if fields_patch:
+            projects = {
+                (catalog.get(k) or {}).get("project") for k in keys
+            } - {None}
 
             for name in projects:
                 pdir = project_dir(str(name))
-                defs = {f["name"]: f for f in read_fields(pdir)} if pdir else {}
+                defs = (
+                    {f["name"]: f for f in read_fields(pdir)} if pdir else {}
+                )
 
                 for k, v in fields_patch.items():
                     if k in defs:
@@ -356,10 +386,14 @@ def routes(ctx: Context) -> list[BaseRoute]:
                         except ValueError as exc:
                             return PlainTextResponse(str(exc), 400)
 
-        expect = body.get("expect") if isinstance(body.get("expect"), dict) else {}
+        expect = (
+            body.get("expect") if isinstance(body.get("expect"), dict) else {}
+        )
 
-        def change(ann: dict[str, Any], expected: Any = None, logged_notes: str = "") -> None:
-            """Apply the patch to one run's annotations, if they are as `expected`."""
+        def change(
+            ann: dict[str, Any], expected: Any = None, logged_notes: str = ""
+        ) -> None:
+            """Patch one run's annotations, if they are as `expected`."""
             check_expected(ann, expected, logged_notes)
             ann.update(patch)
 
@@ -375,7 +409,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 ann["fields"] = fields
 
         def write() -> tuple[list[str], str | None, dict[str, Any]]:
-            """Apply the patch to each run; return the updated keys, any refusal and conflicts."""
+            """Patch each run; return updated keys, refusals and conflicts."""
             done: list[str] = []
             error = None
             conflicts: dict[str, Any] = {}
@@ -388,13 +422,22 @@ def routes(ctx: Context) -> list[BaseRoute]:
                         continue
 
                     expected = expect.get(key)
-                    logged = str((read_meta(path) or {}).get("notes") or "") if expected else ""
+                    logged = (
+                        str((read_meta(path) or {}).get("notes") or "")
+                        if expected
+                        else ""
+                    )
 
                     try:
                         update_annotations(
-                            path, lambda ann, e=expected, n=logged: change(ann, e, n)
+                            path,
+                            lambda ann, e=expected, n=logged: change(
+                                ann, e, n
+                            ),
                         )
-                    except StaleEdit as exc:  # the other runs are still saved
+                    except (
+                        StaleEditError
+                    ) as exc:  # the other runs are still saved
                         conflicts[key] = exc.current
                         continue
 
@@ -403,7 +446,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 error = str(exc)
 
                 if done:
-                    error += f" ({len(done)} of {len(keys)} runs were saved before it)"
+                    error += (
+                        f" ({len(done)} of {len(keys)} runs were saved "
+                        "before it)"
+                    )
             finally:
                 catalog.refresh(full=True)
 
@@ -418,7 +464,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
             n = len(conflicts)
             return JSON(
                 {
-                    "error": f"{'a run' if n == 1 else f'{n} runs'} changed since the edit began",
+                    "error": f"{'a run' if n == 1 else f'{n} runs'} changed "
+                    "since the edit began",
                     "conflicts": conflicts,
                     "updated": done,
                 },
@@ -428,8 +475,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"updated": done, "runs": [catalog.get(k) for k in done]})
 
     def metrics(request: Request) -> Response:
-        """Return the metric names of the runs in `runs` (comma-separated), with run counts."""
-        keys = [k for k in request.query_params.get("runs", "").split(",") if k]
+        """Return the metric names of the runs in `runs`, with counts."""
+        keys = [
+            k for k in request.query_params.get("runs", "").split(",") if k
+        ]
         counts: dict[str, int] = {}
 
         for key in keys:
@@ -447,13 +496,19 @@ def routes(ctx: Context) -> list[BaseRoute]:
             for m in names:
                 counts[m] = counts.get(m, 0) + 1
 
-        return JSON({"metrics": [{"name": m, "runs": n} for m, n in sorted(counts.items())]})
+        return JSON(
+            {
+                "metrics": [
+                    {"name": m, "runs": n} for m, n in sorted(counts.items())
+                ]
+            }
+        )
 
     # project -> (catalog version, time built, fields)
     vocab_cache: dict[str, tuple[int, float, list[dict[str, Any]]]] = {}
 
     def query_fields(request: Request) -> Response:
-        """Return the fields, config keys, custom fields and metrics a query can use.
+        """Return the fields, config keys and metrics a query can use.
 
         The query bar fetches this when it gains focus and filters it as you
         type, so no request is made per keystroke. The folder is not rescanned
@@ -475,7 +530,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 rows = [
                     r
                     for r in rows
-                    if r["project"] == project or r["project"].startswith(project + "/")
+                    if r["project"] == project
+                    or r["project"].startswith(project + "/")
                 ]
 
             fields = vocabulary(rows)
@@ -488,7 +544,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"version": version, "fields": fields})
 
     def sweep_keys(request: Request) -> Response:
-        """Return the config keys whose value differs between runs, with each run's value.
+        """Return the config keys that differ between runs, with values.
 
         Query parameters: `runs` (comma-separated keys) or, without it,
         `project` (its runs and its subprojects' runs). Unlike the run list,
@@ -497,16 +553,21 @@ def routes(ctx: Context) -> list[BaseRoute]:
         `inputs.<artifact>` keys. The response holds `keys` (in config order,
         then inputs) and `values` (key to run key to value).
         """
-        keys = [k for k in request.query_params.get("runs", "").split(",") if k]
+        keys = [
+            k for k in request.query_params.get("runs", "").split(",") if k
+        ]
         project = request.query_params.get("project")
 
         if keys:
-            records = [r for r in (catalog.get(k) for k in keys) if r is not None]
+            records = [
+                r for r in (catalog.get(k) for k in keys) if r is not None
+            ]
         elif project:
             records = [
                 r
                 for r in catalog.runs()
-                if r["project"] == project or r["project"].startswith(project + "/")
+                if r["project"] == project
+                or r["project"].startswith(project + "/")
             ]
         else:
             records = []
@@ -518,7 +579,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return JSON({"keys": list(values), "values": values})
 
     def scalars(request: Request) -> Response:
-        """Return chart data for one metric as an Arrow IPC stream (see `Store.chart`).
+        """Return chart data for a metric as an Arrow IPC stream.
 
         Query parameters: `runs` (comma-separated keys), `metric` (required),
         `x` (x axis, default `step`), `group`, `agg` (default `std`), `points`
@@ -534,7 +595,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             return PlainTextResponse("metric is required", 400)
 
         def opt(name: str) -> float | None:
-            """Return a float query parameter, or None when absent, empty or `null`."""
+            """Return a float query parameter, or None if absent or empty."""
             v = qp.get(name)
             return float(v) if v not in (None, "", "null") else None
 
@@ -557,9 +618,13 @@ def routes(ctx: Context) -> list[BaseRoute]:
         return Response(body, media_type="application/vnd.apache.arrow.stream")
 
     def alerts(request: Request) -> Response:
-        """Return the health alerts of the known runs in `runs` (comma-separated keys)."""
-        keys = [k for k in request.query_params.get("runs", "").split(",") if k]
-        return JSON({"alerts": {k: store.alerts(k) for k in keys if catalog.get(k)}})
+        """Return the health alerts of the runs in `runs` (comma-separated)."""
+        keys = [
+            k for k in request.query_params.get("runs", "").split(",") if k
+        ]
+        return JSON(
+            {"alerts": {k: store.alerts(k) for k in keys if catalog.get(k)}}
+        )
 
     return [
         Route("/api/info", info),

@@ -556,6 +556,8 @@ export const api = {
   saveQuery: (name: string, query: string) => queriesPost({ add: { name, query } }),
   /** Delete a saved query; returns the saved queries. */
   deleteQuery: (query: string) => queriesPost({ delete: query }),
+  /** Replace the saved queries with this list, in its order; returns them as saved. */
+  replaceQueries: (queries: SavedQuery[]) => queriesPost({ replace: queries }),
   storage: (action?: 'start' | 'resume' | 'stop') =>
     json<StorageStatus>(
       '/api/storage',

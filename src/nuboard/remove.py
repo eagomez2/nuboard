@@ -48,8 +48,10 @@ class Plan:
     skipped: list[Target] = field(default_factory=list)
     kept: list[Target] = field(default_factory=list)
     unknown: list[str] = field(default_factory=list)
-    deferred: list[Target] = field(default_factory=list)  # set aside in .rm-tmp/ by `apply`
-    failed: list[Target] = field(default_factory=list)  # could not even be moved by `apply`
+    # set aside in .rm-tmp/ by `apply`
+    deferred: list[Target] = field(default_factory=list)
+    # could not even be moved by `apply`
+    failed: list[Target] = field(default_factory=list)
 
     @property
     def bytes(self) -> int:
@@ -58,7 +60,7 @@ class Plan:
 
 
 def _size(path: Path) -> int:
-    """Total size in bytes of the files under `path`, not following symlinks."""
+    """Total size in bytes of the files under `path`, without symlinks."""
     total = 0
 
     for d, _, files in os.walk(path):
@@ -118,7 +120,9 @@ def plan(
         raise ValueError(f"{base} does not exist")
 
     if not query.strip() and not runs:
-        raise ValueError("give a query (-q) or run ids (--run) to choose the runs to delete")
+        raise ValueError(
+            "give a query (-q) or run ids (--run) to choose the runs to delete"
+        )
 
     q = parse(query)
     wanted = set(runs or [])
@@ -169,21 +173,31 @@ def plan(
 
 
 def render(p: Plan) -> str:
-    """Return the plan as text: every run to delete, the skipped ones and the total."""
+    """Return the plan as text: runs to delete, skipped ones, the total."""
     lines = [f"Deleting runs under {p.root}", ""]
 
     for t in p.targets:
-        lines.append(f"  - {t.status:<9} {t.project:<20} {t.id}  {t.name}  ({_human(t.bytes)})")
+        lines.append(
+            f"  - {t.status:<9} {t.project:<20} {t.id}  {t.name}  "
+            f"({_human(t.bytes)})"
+        )
 
         if t.outputs:
-            lines.append(f"      produced {', '.join(t.outputs)} (the versions are kept)")
+            lines.append(
+                f"      produced {', '.join(t.outputs)} (the versions are "
+                "kept)"
+            )
 
     for t in p.skipped:
-        lines.append(f"  ! running   {t.project:<20} {t.id}  skipped (pass --include-running)")
+        lines.append(
+            f"  ! running   {t.project:<20} {t.id}  skipped (pass "
+            "--include-running)"
+        )
 
     for t in p.kept:
         lines.append(
-            f"  ! kept      {t.project:<20} {t.id}  {', '.join(t.needed_by)} reference its files "
+            f"  ! kept      {t.project:<20} {t.id}  {', '.join(t.needed_by)} "
+            "reference its files "
             "(unlink them, or pass --force)"
         )
 
@@ -198,7 +212,7 @@ def render(p: Plan) -> str:
 
 
 def apply(p: Plan) -> list[Target]:
-    """Delete the runs of `p`; returns the ones deleted (or set aside to delete).
+    """Delete the runs of `p`; returns those deleted or set aside.
 
     A run already gone is passed over. Each run is moved into its project's
     `.rm-tmp/` folder before it is removed, so a failure part way leaves it
@@ -222,7 +236,8 @@ def apply(p: Plan) -> list[Target]:
 
         try:
             os.replace(t.path, moved)
-        except PermissionError:  # Windows: a file in it is open and the folder cannot move
+        # Windows: a file in it is open and the folder cannot move
+        except PermissionError:
             p.failed.append(t)
             continue
 
@@ -242,7 +257,7 @@ def apply(p: Plan) -> list[Target]:
 
 
 def purge(project: Path) -> None:
-    """Remove what earlier deletions left in a project's `.rm-tmp/`, as far as possible.
+    """Remove what earlier deletions left in a project's `.rm-tmp/`.
 
     Args:
         project: The project folder.
@@ -297,10 +312,17 @@ def main(
         import sys
 
         if not sys.stdin.isatty():
-            print("Not a terminal: nothing deleted. Pass --yes to delete without asking.")
+            print(
+                "Not a terminal: nothing deleted. Pass --yes to delete "
+                "without asking."
+            )
             return 2
 
-        answer = input("This cannot be undone. Delete these runs? [y/N] ").strip().lower()
+        answer = (
+            input("This cannot be undone. Delete these runs? [y/N] ")
+            .strip()
+            .lower()
+        )
 
         if answer not in ("y", "yes"):
             print("Nothing deleted.")
@@ -310,12 +332,17 @@ def main(
     print(f"Deleted {len(done)} run(s).")
 
     for t in p.failed:
-        print(f"  ! could not delete {t.id}: a file in it is open in another program")
+        print(
+            f"  ! could not delete {t.id}: a file in it is open in another "
+            "program"
+        )
 
     if p.deferred:
         print(
-            f"{len(p.deferred)} of them still had files open (on Windows, another program such as "
-            f"a running viewer); they are out of runs/ and are removed by the next `{NAME} rm` "
+            f"{len(p.deferred)} of them still had files open (on Windows, "
+            "another program such as "
+            "a running viewer); they are out of runs/ and are removed by "
+            f"the next `{NAME} rm` "
             f"or `{NAME} up`."
         )
 

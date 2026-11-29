@@ -1,4 +1,4 @@
-"""Timers: `Run.timer`, `Timer`, configurable prefixes and the reserved-prefix warning."""
+"""Timers: `Run.timer`, `Timer`, prefixes, the reserved-prefix warning."""
 
 from __future__ import annotations
 
@@ -14,7 +14,13 @@ from nuboard.timing import COUNT
 
 
 def _run(**kw):
-    return nb.init("t", capture_env=False, system_metrics=False, capture_console=False, **kw)
+    return nb.init(
+        "t",
+        capture_env=False,
+        system_metrics=False,
+        capture_console=False,
+        **kw,
+    )
 
 
 def test_context_manager_logs_duration_at_its_start_time():
@@ -28,7 +34,8 @@ def test_context_manager_logs_duration_at_its_start_time():
     steps, times, values = RunReader(run.path).scalars("timing/train/epoch")
     assert steps.tolist() == [3]
     assert 0.015 < values[0] < 1.0
-    assert before <= times[0] <= before + 0.5  # the span's start, not when it was logged
+    # the span's start, not when it was logged
+    assert before <= times[0] <= before + 0.5
 
 
 def test_same_name_is_the_same_timer_so_it_can_stop_in_another_method():
@@ -50,7 +57,11 @@ def test_same_name_is_the_same_timer_so_it_can_stop_in_another_method():
 
     assert run.timer("val/epoch") is run.timer("val/epoch")
     run.finish()
-    assert RunReader(run.path).scalars("timing/val/epoch")[0].tolist() == [0, 1, 2]
+    assert RunReader(run.path).scalars("timing/val/epoch")[0].tolist() == [
+        0,
+        1,
+        2,
+    ]
 
 
 def test_step_defaults_to_the_runs_latest_step_and_does_not_move_it():
@@ -113,7 +124,8 @@ def test_accumulate_sums_spans_and_logs_total_and_count_on_flush():
     steps, _, totals = r.scalars("timing/data/wait")
     assert steps.tolist() == [0, 1] and (totals > 0.007).all()
     assert r.scalars("timing/data/wait" + COUNT)[2].tolist() == [4.0, 4.0]
-    assert "timing/data/wait" + COUNT not in r.scalar_names()  # hidden, like band bounds
+    # hidden, like band bounds
+    assert "timing/data/wait" + COUNT not in r.scalar_names()
 
 
 def test_finish_flushes_accumulated_spans_and_drops_running_timers():
@@ -137,7 +149,9 @@ def test_options_are_fixed_by_the_first_call():
     run = _run()
     t = run.timer("a", accumulate=True)
 
-    with pytest.warns(RuntimeWarning, match="accumulate=True; accumulate=False is ignored"):
+    with pytest.warns(
+        RuntimeWarning, match="accumulate=True; accumulate=False is ignored"
+    ):
         assert run.timer("a", accumulate=False) is t
 
     assert t.accumulate
@@ -147,7 +161,9 @@ def test_options_are_fixed_by_the_first_call():
 def test_fast_timer_suggests_accumulate():
     run = _run()
 
-    with pytest.warns(RuntimeWarning, match="points per second.*accumulate=True"):
+    with pytest.warns(
+        RuntimeWarning, match="points per second.*accumulate=True"
+    ):
         for _ in range(60):
             with run.timer("batch"):
                 pass
@@ -215,8 +231,13 @@ def test_bad_prefixes_raise(bad):
 def test_hand_logged_reserved_prefix_warns_once_and_is_still_logged():
     run = _run()
 
-    with pytest.warns(RuntimeWarning, match="'timing/mine' starts with 'timing/'"):
-        run.add_scalar({"timing": {"mine": 1.0}, "train/timing": 2.0, "Timing/x": 3.0}, step=0)
+    with pytest.warns(
+        RuntimeWarning, match="'timing/mine' starts with 'timing/'"
+    ):
+        run.add_scalar(
+            {"timing": {"mine": 1.0}, "train/timing": 2.0, "Timing/x": 3.0},
+            step=0,
+        )
         run.add_scalar("timing/mine", 1.5, step=1)
         run.flush()
 
@@ -263,7 +284,8 @@ def test_timing_all_ranks_sets_the_default(monkeypatch):
     assert r1.timer("epoch").all_ranks
     r1.finish()
     r0.finish()
-    monkeypatch.setenv("TORCHELASTIC_RUN_ID", "job-9")  # another job: one init per rank
+    # another job: one init per rank
+    monkeypatch.setenv("TORCHELASTIC_RUN_ID", "job-9")
     monkeypatch.setenv("RANK", "0")
     plain = _run()
     assert not plain.timer("epoch").all_ranks
@@ -279,4 +301,6 @@ def test_a_helper_job_times_under_its_own_name():
         pass
 
     job.finish()
-    assert any(n == "timing/eval/ckpt" for n in RunReader(run.path).scalar_names())
+    assert any(
+        n == "timing/eval/ckpt" for n in RunReader(run.path).scalar_names()
+    )

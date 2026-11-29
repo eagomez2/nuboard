@@ -30,7 +30,8 @@ from .artifacts import remove_stale_staging
 from .catalog import effective_status
 from .directions import read_directions
 
-# What a project folder can hold besides runs; a folder holding any of these is a project.
+# What a project folder can hold besides runs; a folder holding any of these is
+# a project.
 _PROJECT_ENTRIES = (
     "runs",
     "artifacts",
@@ -41,8 +42,16 @@ _PROJECT_ENTRIES = (
     "fields.json",
     "directions.json",
 )
-_NOT_PROJECTS = {"runs", "artifacts", "collections", "views", "reports", "node_modules"}
-TMP = ".merge-tmp"  # staging inside a DEST project; hidden folders are never indexed
+_NOT_PROJECTS = {
+    "runs",
+    "artifacts",
+    "collections",
+    "views",
+    "reports",
+    "node_modules",
+}
+# staging inside a DEST project; hidden folders are never indexed
+TMP = ".merge-tmp"
 REPLACED = ".merge-replaced"
 
 ADD, SAME, UPDATE, ATTENTION = "+", "=", "~", "!"
@@ -53,11 +62,13 @@ class Action:
     """One step of a merge.
 
     Attributes:
-        project: Project path relative to SRC and DEST (`""` when they are projects).
+        project: Project path relative to SRC and DEST (`""` when they are
+            projects).
         kind: `run`, `artifact`, `collection`, `report`, `report-file`, `view`,
             `sweeps.json`, `fields.json`, `directions.json` or `annotations`.
-        op: `+` copy, `=` nothing to do, `~` update or combine, `!` needs a look
-            (a conflict that is skipped, a renamed copy, a renumbered artifact).
+        op: `+` copy, `=` nothing to do, `~` update or combine, `!` needs a
+            look (a conflict that is skipped, a renamed copy, a renumbered
+            artifact).
         name: What it is about: a run id, `name:vN`, a file name.
         detail: One line saying what happens.
         src: The source file or folder.
@@ -109,7 +120,11 @@ class Plan:
             "src": self.src,
             "dest": self.dest,
             "actions": [
-                {k: v for k, v in asdict(a).items() if k not in ("data", "sig")}
+                {
+                    k: v
+                    for k, v in asdict(a).items()
+                    if k not in ("data", "sig")
+                }
                 for a in self.actions
             ],
         }
@@ -119,7 +134,7 @@ class Plan:
 
 
 def _fingerprint(path: Path) -> list[Any]:
-    """Return `[files, bytes, newest mtime_ns]` of a file or folder; `[]` when absent."""
+    """Return `[files, bytes, newest mtime_ns]` of a path; `[]` if absent."""
 
     if not path.exists():
         return []
@@ -141,7 +156,7 @@ def _fingerprint(path: Path) -> list[Any]:
 
 
 def _tree(path: Path, skip: tuple[str, ...] = ()) -> dict[str, int]:
-    """Return `{relative path: size}` of every file under `path`, leaving out `skip` names."""
+    """Return `{relative path: size}` under `path`, except `skip` names."""
     out = {}
 
     for dirpath, _, files in os.walk(path):
@@ -173,7 +188,7 @@ def _same_bytes(a: Path, b: Path) -> bool:
 
 
 def find_projects(root: Path, max_depth: int = 8) -> list[str]:
-    """List the project folders under `root`, as paths relative to it (`""` for `root` itself).
+    """List project folders under `root`, relative (`""` for `root`).
 
     A folder is a project when it holds `runs/`, `artifacts/`, `collections/`,
     `views/`, `reports/`, `sweeps.json` or `fields.json`.
@@ -191,7 +206,9 @@ def find_projects(root: Path, max_depth: int = 8) -> list[str]:
             continue
 
         try:
-            subs = [e for e in os.scandir(d) if e.is_dir(follow_symlinks=False)]
+            subs = [
+                e for e in os.scandir(d) if e.is_dir(follow_symlinks=False)
+            ]
         except OSError:
             continue
 
@@ -206,7 +223,7 @@ def find_projects(root: Path, max_depth: int = 8) -> list[str]:
 
 
 def _run_folders(project_dir: Path) -> dict[str, Path]:
-    """Return the run folders (`runs/<id>/` with a `run.json`) of a project by id."""
+    """Return a project's run folders (with a `run.json`) by id."""
     runs = project_dir / "runs"
 
     if not runs.is_dir():
@@ -215,7 +232,9 @@ def _run_folders(project_dir: Path) -> dict[str, Path]:
     return {
         e.name: Path(e.path)
         for e in os.scandir(runs)
-        if e.is_dir() and not e.name.startswith(".") and (Path(e.path) / "run.json").exists()
+        if e.is_dir()
+        and not e.name.startswith(".")
+        and (Path(e.path) / "run.json").exists()
     }
 
 
@@ -234,7 +253,11 @@ def _merge_annotations(
             out[flag] = True
 
     if "tags" in src or "tags" in dest:
-        out["tags"] = list(dict.fromkeys([*(dest.get("tags") or []), *(src.get("tags") or [])]))
+        out["tags"] = list(
+            dict.fromkeys(
+                [*(dest.get("tags") or []), *(src.get("tags") or [])]
+            )
+        )
 
     if src.get("notes") and (src_newer or not dest.get("notes")):
         out["notes"] = src["notes"]
@@ -248,7 +271,10 @@ def _merge_annotations(
 
     for key, notes in (src.get("audio_notes") or {}).items():
         ids = {n.get("id") for n in audio.get(key, [])}
-        audio[key] = [*audio.get(key, []), *(n for n in notes if n.get("id") not in ids)]
+        audio[key] = [
+            *audio.get(key, []),
+            *(n for n in notes if n.get("id") not in ids),
+        ]
 
     if audio:
         out["audio_notes"] = audio
@@ -257,10 +283,16 @@ def _merge_annotations(
 
 
 def _run_action(
-    base: dict[str, Any], op: str, detail: str, conflict: bool = False, data: Any = None
+    base: dict[str, Any],
+    op: str,
+    detail: str,
+    conflict: bool = False,
+    data: Any = None,
 ) -> Action:
-    """Return an action about a run; `base` holds its project, name, paths and fingerprint."""
-    return Action(kind="run", op=op, detail=detail, conflict=conflict, data=data, **base)
+    """Return an action about a run; `base` holds its project and paths."""
+    return Action(
+        kind="run", op=op, detail=detail, conflict=conflict, data=data, **base
+    )
 
 
 def _plan_runs(
@@ -285,12 +317,21 @@ def _plan_runs(
         label = f"{rid} ({meta.get('name') or 'run'})"
         sig = [_fingerprint(src), _fingerprint(dest)]
 
-        base = {"project": project, "name": label, "src": str(src), "dest": str(dest), "sig": sig}
+        base = {
+            "project": project,
+            "name": label,
+            "src": str(src),
+            "dest": str(dest),
+            "sig": sig,
+        }
 
         if effective_status(meta) == "running" and not include_running:
             out.append(
                 _run_action(
-                    base, ATTENTION, "still running in SRC, skipped (use --include-running)", True
+                    base,
+                    ATTENTION,
+                    "still running in SRC, skipped (use --include-running)",
+                    True,
                 )
             )
             continue
@@ -307,27 +348,43 @@ def _plan_runs(
         same = (
             a == b
             and moved == dest_meta
-            and all(_same_bytes(src / f, dest / f) for f in a if f.endswith((".json", ".txt")))
+            and all(
+                _same_bytes(src / f, dest / f)
+                for f in a
+                if f.endswith((".json", ".txt"))
+            )
         )
 
         if not same:
             grows = lambda x, y: all(f in x and x[f] >= y[f] for f in y)  # noqa: E731
             src_beat = meta.get("heartbeat") or meta.get("ended") or 0
-            dest_beat = dest_meta.get("heartbeat") or dest_meta.get("ended") or 0
+            dest_beat = (
+                dest_meta.get("heartbeat") or dest_meta.get("ended") or 0
+            )
 
             if grows(a, b) and src_beat >= dest_beat:
                 out.append(
                     _run_action(
                         base,
                         UPDATE,
-                        f"SRC has a later copy: replaced, DEST's kept in {REPLACED}/",
+                        "SRC has a later copy: replaced, DEST's kept in "
+                        f"{REPLACED}/",
                         data={"replace": True},
                     )
                 )
             elif grows(b, a) and dest_beat >= src_beat:
-                out.append(_run_action(base, SAME, "DEST has a later copy, kept"))
+                out.append(
+                    _run_action(base, SAME, "DEST has a later copy, kept")
+                )
             else:
-                out.append(_run_action(base, ATTENTION, "same id, different files: skipped", True))
+                out.append(
+                    _run_action(
+                        base,
+                        ATTENTION,
+                        "same id, different files: skipped",
+                        True,
+                    )
+                )
 
             continue
 
@@ -339,9 +396,13 @@ def _plan_runs(
             continue
 
         newer = (src / "annotations.json").stat().st_mtime > (
-            (dest / "annotations.json").stat().st_mtime if da is not None else 0
+            (dest / "annotations.json").stat().st_mtime
+            if da is not None
+            else 0
         )
-        merged = _merge_annotations(da if isinstance(da, dict) else {}, sa, newer)
+        merged = _merge_annotations(
+            da if isinstance(da, dict) else {}, sa, newer
+        )
 
         if merged == da:
             out.append(_run_action(base, SAME, "identical"))
@@ -364,16 +425,20 @@ def _plan_runs(
 
 
 def _versions(project_dir: Path) -> dict[tuple[str, int], tuple[Path, bool]]:
-    """Return `{(name, version): (folder, unlinked)}` of a project's artifact versions."""
+    """Return `{(name, version): (folder, unlinked)}` of a project."""
     from .artifacts import version_folders
 
-    return {(n, v): (p, unlinked) for n, v, p, unlinked in version_folders(project_dir)}
+    return {
+        (n, v): (p, unlinked)
+        for n, v, p, unlinked in version_folders(project_dir)
+    }
 
 
 def _content(manifest: dict[str, Any]) -> Any:
     """What makes two artifact versions the same: type, reference and files."""
     files = sorted(
-        (f.get("path"), f.get("size"), f.get("sha256")) for f in manifest.get("files") or []
+        (f.get("path"), f.get("size"), f.get("sha256"))
+        for f in manifest.get("files") or []
     )
     return [manifest.get("type"), manifest.get("reference"), files]
 
@@ -387,19 +452,29 @@ def _plan_artifacts(
         The actions, and the new number of each SRC version that DEST gets
         under another number (`(name, old version) -> new version`).
     """
-    src = {k: v for k, v in _versions(sp).items() if not v[1]}  # unlinked versions stay behind
+    # unlinked versions stay behind
+    src = {k: v for k, v in _versions(sp).items() if not v[1]}
     dest = _versions(dp)
     taken = {k for k in dest}
     content = {
-        k: _content(_fs.read_json(p / "manifest.json", {}) or {}) for k, (p, _) in dest.items()
+        k: _content(_fs.read_json(p / "manifest.json", {}) or {})
+        for k, (p, _) in dest.items()
     }
     out, renumber, later = [], {}, []
 
     for (name, v), (path, _) in sorted(src.items()):
         mine = _content(_fs.read_json(path / "manifest.json", {}) or {})
-        sig = [_fingerprint(path), _fingerprint(dp / "artifacts" / name / f"v{v}")]
+        sig = [
+            _fingerprint(path),
+            _fingerprint(dp / "artifacts" / name / f"v{v}"),
+        ]
         same = next(
-            (dv for (dn, dv), c in sorted(content.items()) if dn == name and c == mine), None
+            (
+                dv
+                for (dn, dv), c in sorted(content.items())
+                if dn == name and c == mine
+            ),
+            None,
         )
 
         if same is not None:
@@ -412,7 +487,16 @@ def _plan_artifacts(
                 else f"same files as DEST's v{same}: runs repointed"
             )
             out.append(
-                Action(project, "artifact", SAME, f"{name}:v{v}", detail, str(path), None, sig=sig)
+                Action(
+                    project,
+                    "artifact",
+                    SAME,
+                    f"{name}:v{v}",
+                    detail,
+                    str(path),
+                    None,
+                    sig=sig,
+                )
             )
         elif (name, v) not in taken:
             taken.add((name, v))
@@ -432,12 +516,16 @@ def _plan_artifacts(
         else:
             later.append((name, v, path, sig))
 
-    for name, v, path, sig in later:  # after the free numbers are kept, so they don't move
+    # after the free numbers are kept, so they don't move
+    for name, v, path, sig in later:
         new = max(n for (dn, n) in taken | set(src) if dn == name) + 1
         taken.add((name, new))
         renumber[(name, v)] = new
         dest_dir = dp / "artifacts" / name / f"v{new}"
-        detail = f"copied as v{new} (DEST has a different v{v}); copied runs repointed"
+        detail = (
+            f"copied as v{new} (DEST has a different v{v}); copied runs "
+            "repointed"
+        )
         out.append(
             Action(
                 project,
@@ -456,7 +544,7 @@ def _plan_artifacts(
 
 
 def _free_name(folder: Path, stem: str, suffix: str, src_name: str) -> Path:
-    """Return `<stem>-from-<src_name><suffix>` in `folder`, numbered if that is taken."""
+    """Return `<stem>-from-<src_name><suffix>` in `folder`, numbered."""
     path = folder / f"{stem}-from-{src_name}{suffix}"
     n = 2
 
@@ -467,20 +555,33 @@ def _free_name(folder: Path, stem: str, suffix: str, src_name: str) -> Path:
     return path
 
 
-def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]:
-    """Plan reports, report files, views, collections, `sweeps.json` and `fields.json`."""
+def _plan_files(
+    project: str, sp: Path, dp: Path, src_name: str
+) -> list[Action]:
+    """Plan reports, views, collections and the project settings files."""
     out = []
 
     def file_action(kind: str, src: Path, dest: Path, rename: bool) -> Action:
-        """Copy `src` to `dest` if missing; if it differs, copy next to it (`rename`) or skip."""
+        """Copy `src` to `dest` if missing; if it differs, rename or skip."""
         sig = [_fingerprint(src), _fingerprint(dest)]
         rel = dest.relative_to(dp).as_posix()
 
         if not dest.exists():
-            return Action(project, kind, ADD, rel, "new", str(src), str(dest), sig=sig)
+            return Action(
+                project, kind, ADD, rel, "new", str(src), str(dest), sig=sig
+            )
 
         if _same_bytes(src, dest):
-            return Action(project, kind, SAME, rel, "identical", str(src), str(dest), sig=sig)
+            return Action(
+                project,
+                kind,
+                SAME,
+                rel,
+                "identical",
+                str(src),
+                str(dest),
+                sig=sig,
+            )
 
         if not rename:
             return Action(
@@ -495,7 +596,9 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
                 sig=sig,
             )
 
-        for p in dest.parent.glob(f"{dest.stem}-from-{src_name}*{dest.suffix}"):
+        for p in dest.parent.glob(
+            f"{dest.stem}-from-{src_name}*{dest.suffix}"
+        ):
             if _same_bytes(src, p):  # copied by an earlier merge
                 return Action(
                     project,
@@ -510,7 +613,9 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
 
         new = _free_name(dest.parent, dest.stem, dest.suffix, src_name)
         detail = f"both differ: SRC's saved as {new.name}"
-        return Action(project, kind, ATTENTION, rel, detail, str(src), str(new), sig=sig)
+        return Action(
+            project, kind, ATTENTION, rel, detail, str(src), str(new), sig=sig
+        )
 
     for f in sorted((sp / "reports").glob("*.md")):
         out.append(file_action("report", f, dp / "reports" / f.name, True))
@@ -519,7 +624,11 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
 
     if files.is_dir():
         for f in sorted(p for p in files.iterdir() if p.is_file()):
-            out.append(file_action("report-file", f, dp / "reports" / "files" / f.name, False))
+            out.append(
+                file_action(
+                    "report-file", f, dp / "reports" / "files" / f.name, False
+                )
+            )
 
     for f in sorted((sp / "views").glob("*.json")):
         out.append(file_action("view", f, dp / "views" / f.name, True))
@@ -536,7 +645,18 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
         theirs = _fs.read_json(dest, None)
 
         if not isinstance(theirs, dict):
-            out.append(Action(project, "collection", ADD, rel, "new", str(f), str(dest), sig=sig))
+            out.append(
+                Action(
+                    project,
+                    "collection",
+                    ADD,
+                    rel,
+                    "new",
+                    str(f),
+                    str(dest),
+                    sig=sig,
+                )
+            )
             continue
 
         have = [str(r) for r in theirs.get("runs") or []]
@@ -560,7 +680,16 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
             )
         else:
             out.append(
-                Action(project, "collection", SAME, rel, "no new runs", str(f), str(dest), sig=sig)
+                Action(
+                    project,
+                    "collection",
+                    SAME,
+                    rel,
+                    "no new runs",
+                    str(f),
+                    str(dest),
+                    sig=sig,
+                )
             )
 
     sweeps = sp / "sweeps.json"
@@ -640,7 +769,9 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
         by_name = {f.get("name"): f for f in theirs}
         new = [f for f in mine if f.get("name") not in by_name]
         clash = [
-            f.get("name") for f in mine if f.get("name") in by_name and by_name[f.get("name")] != f
+            f.get("name")
+            for f in mine
+            if f.get("name") in by_name and by_name[f.get("name")] != f
         ]
 
         if not dest.exists():
@@ -657,7 +788,9 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
                 )
             )
         elif new:
-            detail = f"{len(new)} propert{'ies' if len(new) > 1 else 'y'} added"
+            detail = (
+                f"{len(new)} propert{'ies' if len(new) > 1 else 'y'} added"
+            )
             out.append(
                 Action(
                     project,
@@ -673,7 +806,10 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
             )
 
         if dest.exists() and clash:
-            detail = f"defined differently on each side, DEST's kept: {', '.join(map(str, clash))}"
+            detail = (
+                "defined differently on each side, DEST's kept: "
+                f"{', '.join(map(str, clash))}"
+            )
             out.append(
                 Action(
                     project,
@@ -709,9 +845,16 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
         mine = read_directions(sp)
         theirs = read_directions(dp)
         new = {k: v for k, v in mine.items() if k not in theirs}
-        clash = sorted(k for k, v in mine.items() if k in theirs and theirs[k] != v)
+        clash = sorted(
+            k for k, v in mine.items() if k in theirs and theirs[k] != v
+        )
 
-        def act(op: str, detail: str, data: dict | None = None, conflict: bool = False) -> None:
+        def act(
+            op: str,
+            detail: str,
+            data: dict | None = None,
+            conflict: bool = False,
+        ) -> None:
             out.append(
                 Action(
                     project,
@@ -740,7 +883,8 @@ def _plan_files(project: str, sp: Path, dp: Path, src_name: str) -> list[Action]
         if dest.exists() and clash:
             act(
                 ATTENTION,
-                f"better lower on one side, higher on the other, DEST's kept: {', '.join(clash)}",
+                "better lower on one side, higher on the other, DEST's "
+                f"kept: {', '.join(clash)}",
                 None,
                 True,
             )
@@ -788,11 +932,13 @@ def plan(
             raise ValueError(f"no project {project!r} in {s}")
 
     actions: list[Action] = []
-    mapping: dict[str, int] = {}  # "project\0name\0old version" -> new version, for every project
+    # "project\0name\0old version" -> new version, for every project
+    mapping: dict[str, int] = {}
 
     arts = {}
 
-    for p in projects:  # artifacts first: runs of any project may use a renumbered version
+    # artifacts first: runs of any project may use a renumbered version
+    for p in projects:
         arts[p], renumber = _plan_artifacts(p, s / p, d / p)
 
         for (name, v), new in renumber.items():
@@ -803,7 +949,9 @@ def plan(
         runs = _plan_runs(p, sp, dp, include_running, s, mapping)
         actions += runs + arts[p] + _plan_files(p, sp, dp, s.name)
 
-    if mapping:  # copied runs, whichever project their artifacts are in, point at the new numbers
+    # copied runs, whichever project their artifacts are in, point at the new
+    # numbers
+    if mapping:
         for a in actions:
             if a.kind == "run" and a.op in (ADD, UPDATE):
                 a.data = {**(a.data or {}), "map": mapping}
@@ -831,11 +979,15 @@ _TITLES = {"report-file": "report files", "annotations": "annotations"}
 
 def _short(a: Action) -> str:
     """A run's name (`lr1e-3-s4`), or the item's name."""
-    return a.name.split(" (", 1)[1][:-1] if a.kind == "run" and " (" in a.name else a.name
+    return (
+        a.name.split(" (", 1)[1][:-1]
+        if a.kind == "run" and " (" in a.name
+        else a.name
+    )
 
 
 def render(p: Plan, verbose: bool = False) -> str:
-    """Return the plan as text: per project and kind, every change and every conflict.
+    """Return the plan as text: every change and conflict, by project.
 
     Identical items are counted on one line; with `verbose`, they and the
     copied runs and report files are listed one by one.
@@ -847,12 +999,16 @@ def render(p: Plan, verbose: bool = False) -> str:
         lines.append(proj or "(project folder)")
 
         for kind in _ORDER:
-            acts = [a for a in p.actions if a.project == proj and a.kind == kind]
+            acts = [
+                a for a in p.actions if a.project == proj and a.kind == kind
+            ]
 
             if not acts:
                 continue
 
-            title = _TITLES.get(kind, kind + ("s" if not kind.endswith(".json") else ""))
+            title = _TITLES.get(
+                kind, kind + ("s" if not kind.endswith(".json") else "")
+            )
             rows = []
 
             for op in (ADD, UPDATE, ATTENTION, SAME):
@@ -863,14 +1019,23 @@ def render(p: Plan, verbose: bool = False) -> str:
 
                 summarise = (
                     not verbose
-                    and (op == SAME or (op == ADD and kind in ("run", "report-file")))
+                    and (
+                        op == SAME
+                        or (op == ADD and kind in ("run", "report-file"))
+                    )
                     and len(group) > 3
                 )
 
                 if summarise:
                     what = {ADD: "to copy", SAME: "nothing to do"}[op]
                     names = ", ".join(_short(a) for a in group[:3])
-                    rows.append((op, f"{len(group)} {what}", f"{names}, ... (list with -v)"))
+                    rows.append(
+                        (
+                            op,
+                            f"{len(group)} {what}",
+                            f"{names}, ... (list with -v)",
+                        )
+                    )
                 else:
                     rows += [(op, a.name, a.detail) for a in group]
 
@@ -883,12 +1048,16 @@ def render(p: Plan, verbose: bool = False) -> str:
     runs = sum(1 for a in p.changes if a.kind == "run")
     arts = sum(1 for a in p.changes if a.kind == "artifact")
     files = sum(1 for a in p.changes if a.kind not in ("run", "artifact"))
-    lines.append(f"Total: {runs} run(s), {arts} artifact version(s) and {files} file(s) to write.")
+    lines.append(
+        f"Total: {runs} run(s), {arts} artifact version(s) and {files} "
+        "file(s) to write."
+    )
     renamed = [a for a in p.actions if a.op == ATTENTION and not a.conflict]
 
     if p.conflicts or renamed:
         lines.append(
-            f"{len(p.conflicts)} conflict(s) skipped and {len(renamed)} renamed or renumbered "
+            f"{len(p.conflicts)} conflict(s) skipped and {len(renamed)} "
+            "renamed or renumbered "
             "item(s) need your attention (see ! above)."
         )
 
@@ -899,11 +1068,14 @@ def render(p: Plan, verbose: bool = False) -> str:
 
 
 def _signature(p: Plan) -> list[Any]:
-    """What `apply` compares to make sure the folders did not change since the plan."""
-    return [(a.project, a.kind, a.op, a.name, a.detail, a.dest, a.sig) for a in p.actions]
+    """What `apply` checks to make sure nothing changed since the plan."""
+    return [
+        (a.project, a.kind, a.op, a.name, a.detail, a.dest, a.sig)
+        for a in p.actions
+    ]
 
 
-class StalePlan(RuntimeError):
+class StalePlanError(RuntimeError):
     """SRC or DEST changed after the plan was made."""
 
 
@@ -914,7 +1086,7 @@ def _repoint(
     project_dir: Path,
     mapping: dict[str, int],
 ) -> bool:
-    """Rewrite a copied run's `inputs` and `outputs` to renumbered artifact versions."""
+    """Rewrite a copied run's `inputs` and `outputs` to new versions."""
     changed = False
 
     for ref in [*(meta.get("inputs") or []), *(meta.get("outputs") or [])]:
@@ -944,7 +1116,7 @@ def _repoint(
 
 @contextlib.contextmanager
 def _staging(tmp: Path, name: str) -> Iterator[Path]:
-    """Give a copy a staging folder of its own in `.merge-tmp/`, removed if the copy fails.
+    """Give a copy its own staging folder in `.merge-tmp/`.
 
     Each copy gets a folder of its own, so two merges into the same DEST at
     once never share one. If anything fails before the copy is moved into
@@ -976,12 +1148,14 @@ def apply(p: Plan) -> list[Action]:
         The actions that wrote something.
 
     Raises:
-        StalePlan: If SRC or DEST changed since the plan was made.
+        StalePlanError: If SRC or DEST changed since the plan was made.
     """
     again = plan(p.src, p.dest, p.project, p.include_running)
 
     if _signature(again) != _signature(p):
-        raise StalePlan("SRC or DEST changed since the plan was made; run the merge again")
+        raise StalePlanError(
+            "SRC or DEST changed since the plan was made; run the merge again"
+        )
 
     src_root, dest_root = Path(p.src), Path(p.dest)
     done = []
@@ -1005,7 +1179,13 @@ def apply(p: Plan) -> list[Action]:
                 if data.get("map"):
                     meta = _fs.read_json(staged / "run.json", {}) or {}
 
-                    if _repoint(meta, a.project, src_root, src_root / a.project, data["map"]):
+                    if _repoint(
+                        meta,
+                        a.project,
+                        src_root,
+                        src_root / a.project,
+                        data["map"],
+                    ):
                         _fs.atomic_write_json(staged / "run.json", meta)
 
                 dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1022,7 +1202,9 @@ def apply(p: Plan) -> list[Action]:
                 shutil.copytree(src, staged)
 
                 if a.data and "version" in a.data:
-                    manifest = _fs.read_json(staged / "manifest.json", {}) or {}
+                    manifest = (
+                        _fs.read_json(staged / "manifest.json", {}) or {}
+                    )
                     manifest["version"] = a.data["version"]
                     _fs.atomic_write_json(staged / "manifest.json", manifest)
 
@@ -1082,10 +1264,17 @@ def main(
         import sys
 
         if not sys.stdin.isatty():
-            print("Not a terminal: nothing written. Pass --yes to apply without asking.")
+            print(
+                "Not a terminal: nothing written. Pass --yes to apply "
+                "without asking."
+            )
             return 2
 
-        answer = input("Nothing has been written yet. Apply this merge? [y/N] ").strip().lower()
+        answer = (
+            input("Nothing has been written yet. Apply this merge? [y/N] ")
+            .strip()
+            .lower()
+        )
 
         if answer not in ("y", "yes"):
             print("Nothing written.")
@@ -1093,7 +1282,7 @@ def main(
 
     try:
         done = apply(p)
-    except StalePlan as exc:
+    except StalePlanError as exc:
         print(f"error: {exc}")
         return 2
 

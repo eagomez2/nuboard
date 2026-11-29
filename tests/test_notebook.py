@@ -20,7 +20,12 @@ def _get(url: str):
 
 
 def test_run_and_project_render_as_html():
-    run = nb.init("nbp", run_name="baseline <b>", config={"optim": {"lr": 0.1}}, capture_env=False)
+    run = nb.init(
+        "nbp",
+        run_name="baseline <b>",
+        config={"optim": {"lr": 0.1}},
+        capture_env=False,
+    )
     run.add_scalar({"loss": 0.5, "acc": 0.9}, step=3)
     run.flush()
     live = run._repr_html_()
@@ -39,7 +44,9 @@ def test_run_and_project_render_as_html():
 
 
 def test_long_configs_are_cut():
-    run = nb.init("nbp", config={f"k{i}": i for i in range(40)}, capture_env=False)
+    run = nb.init(
+        "nbp", config={f"k{i}": i for i in range(40)}, capture_env=False
+    )
     assert "and 28 more keys" in run._repr_html_()
     run.finish()
 
@@ -55,12 +62,15 @@ def test_show_serves_the_viewer_in_a_frame(tmp_path):
         assert viewer.url.endswith(f"/#/charts?sel={run.path.name}")
         frame = viewer._repr_html_()
         assert "<iframe" in frame and viewer.url in frame
-        assert nb.show("nbp").url.split("/#")[0] == viewer.url.split("/#")[0]  # reused
+        # reused
+        assert nb.show("nbp").url.split("/#")[0] == viewer.url.split("/#")[0]
 
         status, headers, body = _get(viewer.url.split("#")[0] + "api/runs")
         assert status == 200 and run.id.encode() in body
         status, headers, _ = _get(viewer.url.split("#")[0])
-        csp = {k.lower(): v for k, v in headers.items()}.get("content-security-policy", "")
+        csp = {k.lower(): v for k, v in headers.items()}.get(
+            "content-security-policy", ""
+        )
         assert "frame-ancestors 'self' http://localhost:*" in csp
         assert "vscode-webview:" in csp
     finally:

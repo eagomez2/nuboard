@@ -14,6 +14,58 @@ test('runs table lists the demo projects and filters with the query bar', async 
   await expect(page).toHaveURL(/q=where/);
 });
 
+test('saved queries are renamed, reordered and taken from examples in Manage queries', async ({ page }) => {
+  await page.goto('/#/runs?q=where%20status%20%3D%20crashed');
+  await expect(page.locator('.body .row')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  await page.getByRole('button', { name: 'Save this query…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Crashed');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  await page.getByRole('button', { name: 'Manage queries…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Saved queries' });
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Crashed');
+  await dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Add to mine' }).click();
+  await expect(dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Added' })).toBeDisabled();
+  // drag the new row above the first one by its grip
+  const grip = dlg.getByRole('button', { name: 'Move Still running', exact: true });
+  const first = dlg.locator('[data-reorder="0"]');
+  const g = (await grip.boundingBox())!;
+  const f = (await first.boundingBox())!;
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(g.x + g.width / 2, f.y + 4, { steps: 5 });
+  await page.mouse.up();
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Still running');
+  // and back down and up again with the keyboard
+  await dlg.getByRole('button', { name: 'Move Still running', exact: true }).press('ArrowDown');
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Crashed');
+  await dlg.getByRole('button', { name: 'Move Still running', exact: true }).press('ArrowUp');
+  // the examples come a page at a time
+  await expect(dlg.locator('.ex')).toHaveCount(4);
+  await dlg.getByRole('button', { name: 'Next examples' }).click();
+  await expect(dlg.getByText('5–8 of 10')).toBeVisible();
+  await expect(dlg.getByRole('link', { name: 'query language' })).toHaveAttribute('href', /reference\/query\/$/);
+  await dlg.getByLabel('Name').first().fill('Live now');
+  // a query that does not parse is refused with its name, and nothing is written
+  await dlg.getByLabel('Query').nth(1).fill('where = 1');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dlg.getByRole('alert')).toContainText('"Crashed": not a valid query');
+  await dlg.getByLabel('Query').nth(1).fill('status = crashed');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dlg).toBeHidden();
+
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  const names = page.locator('.menu .mname');
+  await expect(names).toHaveText(['Live now', 'Crashed']);
+  await names.first().click();
+  await expect(page).toHaveURL(/q=status/);
+
+  // clean up the workspace's queries.json for the other tests
+  await page.request.post('/api/queries', { data: { replace: [] } });
+});
+
 test('compare two runs shows a config diff', async ({ page }) => {
   await page.goto('/#/runs?project=vit-ablations');
   const boxes = page.locator('.body .row input[type=checkbox]');
@@ -430,7 +482,8 @@ test('a shared dataset is a reference used from other projects', async ({ page }
 });
 
 test('charts can use another scalar as the x axis', async ({ page }) => {
-  await page.goto('/#/charts?project=llm-pretrain');
+  // on train/loss: Charts opens on a scalar of the newest run, an eval that logs no train/tokens
+  await page.goto('/#/charts?project=llm-pretrain&metric=train%2Floss');
   const axis = page.getByRole('group', { name: 'X axis' });
   await axis.getByRole('button', { name: /^X axis scalar/ }).click();
   await page.getByLabel('Filter the scalar list').fill('tokens');
@@ -681,7 +734,8 @@ test('chart legend: solo a series, then All and None', async ({ page }) => {
 });
 
 test('charts list only the alerts of runs switched on in the legend', async ({ page }) => {
-  await page.goto('/#/charts?project=llm-pretrain');
+  // on train/loss: the newest run (an eval) logs only eval scalars, so Charts opens on one of those
+  await page.goto('/#/charts?project=llm-pretrain&metric=train%2Floss');
   const strip = page.getByLabel('Health alerts');
   await expect(strip.locator('.alert').filter({ hasText: 'lr3e-3-s2' }).first()).toBeVisible();
   const shown = await strip.locator('.alert').count();
@@ -1968,7 +2022,11 @@ test('an artifact version is added from a path, unlinked and restored', async ({
   await form.getByLabel('Path', { exact: true }).fill('does/not/exist');
   await expect(form.getByText(/Nothing exists at/)).toBeVisible();
   await expect(form.getByRole('button', { name: 'Review' })).toBeDisabled();
+  // a project folder holds artifact versions of its own: refused before the review
   await form.getByLabel('Path', { exact: true }).fill('vit-ablations');
+  await expect(form.getByText(/contains artifact versions/)).toBeVisible();
+  await expect(form.getByRole('button', { name: 'Review' })).toBeDisabled();
+  await form.getByLabel('Path', { exact: true }).fill('ppo-atari');
   await expect(form.getByText(/Folder · [\d,]+ files/)).toBeVisible();
   await form.getByRole('button', { name: 'Add metadata' }).click();
   await form.getByLabel('Key 1', { exact: true }).fill('note');

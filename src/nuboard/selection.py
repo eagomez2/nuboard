@@ -1,20 +1,23 @@
-"""Choose the best steps of a set of runs, and keep the picks in `<project>/picks.json`.
+"""Choose the best steps of runs; keep picks in `picks.json`.
 
-A candidate is one run at one step where every chosen scalar was logged. Each scalar has a
-direction (`min`: lower is better, `max`: higher is better), and the shortlist is the Pareto
-front: the steps that no other step beats on every scalar at once. A step that is missing one
-of the scalars is never ranked; it is counted as incomplete instead, so a run is not favored for
-being judged on fewer numbers.
+A candidate is one run at one step where every chosen scalar was logged. Each
+scalar has a direction (`min`: lower is better, `max`: higher is better), and
+the shortlist is the Pareto front: the steps that no other step beats on every
+scalar at once. A step that is missing one of the scalars is never ranked; it
+is counted as incomplete instead, so a run is not favored for being judged on
+fewer numbers.
 
-A pick records the run, the step, why it was chosen and, optionally, the checkpoint that goes
-with it. The file holds
+A pick records the run, the step, why it was chosen and, optionally, the
+checkpoint that goes with it. The file holds
 
-    {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12", "step": 15000,
-                "note": "...", "metrics": {"val/acc": 0.839}, "directions": {"val/acc": "max"},
-                "checkpoint": {"artifact": "model", "version": 5}, "created": 1795079576.8}]}
+    {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12",
+                "step": 15000, "note": "...", "metrics": {"val/acc": 0.839},
+                "directions": {"val/acc": "max"},
+                "checkpoint": {"artifact": "model", "version": 5},
+                "created": 1795079576.8}]}
 
-It sits next to `directions.json`, so it can be committed to git with the project's other
-settings.
+It sits next to `directions.json`, so it can be committed to git with the
+project's other settings.
 """
 
 from __future__ import annotations
@@ -43,14 +46,16 @@ def complete_steps(
     """Return the steps where every metric was logged, with the values there.
 
     Args:
-        series: `{metric: (steps, values)}` of one run; a metric that is absent counts as never
-            logged. Steps need not be sorted; a step logged twice keeps its last value.
+        series: `{metric: (steps, values)}` of one run; a metric that is absent
+            counts as never logged. Steps need not be sorted; a step logged
+            twice keeps its last value.
         metrics: The metrics, in the order of the returned columns.
 
     Returns:
-        `(steps, values, incomplete)`: the sorted steps where all metrics have a value,
-        a `(len(steps), len(metrics))` float array, and how many other steps have at least
-        one of the metrics. Steps whose values are not all finite are left out of both.
+        `(steps, values, incomplete)`: the sorted steps where all metrics have
+        a value, a `(len(steps), len(metrics))` float array, and how many other
+        steps have at least one of the metrics. Steps whose values are not all
+        finite are left out of both.
     """
     per: list[tuple[np.ndarray, np.ndarray]] = []
 
@@ -58,7 +63,8 @@ def complete_steps(
         s, v = series.get(m, (np.empty(0, np.int64), np.empty(0)))
         s = np.asarray(s, dtype=np.int64)
         v = np.asarray(v, dtype=np.float64)
-        # the last value of each step: unique on the reversed arrays keeps the first seen
+        # the last value of each step: unique on the reversed arrays keeps the
+        # first seen
         rs, idx = np.unique(s[::-1], return_index=True)
         per.append((rs, v[::-1][idx]))
 
@@ -83,8 +89,9 @@ def complete_steps(
 def pareto_mask(values: np.ndarray, directions: Sequence[str]) -> np.ndarray:
     """Return which rows no other row beats on every column (the Pareto front).
 
-    Row `j` beats row `i` when it is at least as good on every column and better on one, by
-    each column's direction. Equal rows do not beat each other, so both are kept.
+    Row `j` beats row `i` when it is at least as good on every column and
+    better on one, by each column's direction. Equal rows do not beat each
+    other, so both are kept.
 
     Args:
         values: A `(n, k)` array of finite values.
@@ -99,9 +106,11 @@ def pareto_mask(values: np.ndarray, directions: Sequence[str]) -> np.ndarray:
         return np.zeros(0, dtype=bool)
 
     sign = np.array([1.0 if d == "min" else -1.0 for d in directions])
-    x = np.asarray(values, dtype=np.float64) * sign  # lower is better in every column
-    # A row can only be beaten by one before it in this order, so one pass suffices; rows beaten
-    # by a row off the front are beaten by a front row too, so only the front is kept to compare.
+    # lower is better in every column
+    x = np.asarray(values, dtype=np.float64) * sign
+    # A row can only be beaten by one before it in this order, so one pass
+    # suffices; rows beaten by a row off the front are beaten by a front row
+    # too, so only the front is kept to compare.
     order = np.lexsort(x.T[::-1])
     xs = x[order]
     front = np.empty((0, x.shape[1]))
@@ -124,11 +133,11 @@ def pareto_mask(values: np.ndarray, directions: Sequence[str]) -> np.ndarray:
 def checkpoint_step(
     manifest: Mapping[str, Any], steps: np.ndarray, times: np.ndarray
 ) -> tuple[int | None, bool]:
-    """Return the step an artifact version belongs to, and whether it was recorded or guessed.
+    """Return an artifact version's step, and whether it was recorded.
 
-    A version made with `add_artifact(..., step=...)` (or with a whole-number `step` in its
-    metadata) says its step. Otherwise it is guessed from when it was made: the last step logged
-    before then.
+    A version made with `add_artifact(..., step=...)` (or with a whole-number
+    `step` in its metadata) says its step. Otherwise it is guessed from when it
+    was made: the last step logged before then.
 
     Args:
         manifest: The version's `manifest.json`.
@@ -139,7 +148,10 @@ def checkpoint_step(
         `(step, exact)`; `(None, False)` when there is no way to tell.
     """
 
-    for value in (manifest.get("step"), (manifest.get("metadata") or {}).get("step")):
+    for value in (
+        manifest.get("step"),
+        (manifest.get("metadata") or {}).get("step"),
+    ):
         if isinstance(value, int) and not isinstance(value, bool):
             return value, True
 
@@ -153,11 +165,11 @@ def checkpoint_step(
 
 
 class PickError(ValueError):
-    """A pick that cannot be saved: a missing run or step, or a note that is too long."""
+    """A pick that cannot be saved: missing run or step, or long note."""
 
 
 def read_picks(project_dir: Path) -> list[dict[str, Any]]:
-    """Return the picks saved in a project, oldest first, skipping malformed entries."""
+    """Return a project's picks, oldest first, skipping bad entries."""
     data = _fs.read_json(project_dir / PICKS_FILE, {}) or {}
     items = data.get("picks") if isinstance(data, dict) else None
     out = []
@@ -195,7 +207,11 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
         for k, v in (pick.get("metrics") or {}).items()
         if isinstance(v, (int, float)) and not isinstance(v, bool)
     }
-    directions = {str(k): v for k, v in (pick.get("directions") or {}).items() if v in DIRECTIONS}
+    directions = {
+        str(k): v
+        for k, v in (pick.get("directions") or {}).items()
+        if v in DIRECTIONS
+    }
     ckpt = pick.get("checkpoint")
     checkpoint = None
 
@@ -218,11 +234,11 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def save_pick(project_dir: Path, pick: Mapping[str, Any]) -> dict[str, Any]:
-    """Add a pick to the project, or replace the one with the same `id`, and return it.
+    """Add a pick, or replace the one with the same `id`; return it.
 
     Raises:
-        PickError: If the pick has no run or step, its note is too long, or the project has
-            `MAX_PICKS` picks already.
+        PickError: If the pick has no run or step, its note is too long, or the
+            project has `MAX_PICKS` picks already.
         OSError: If `picks.json` cannot be written.
     """
     item = _clean(pick)
@@ -230,10 +246,17 @@ def save_pick(project_dir: Path, pick: Mapping[str, Any]) -> dict[str, Any]:
     with _file_lock(project_dir / ".picks.lock"):
         picks = read_picks(project_dir)
         pid = pick.get("id")
-        old = next((p for p in picks if isinstance(pid, str) and p["id"] == pid), None)
+        old = next(
+            (p for p in picks if isinstance(pid, str) and p["id"] == pid), None
+        )
 
         if old is not None:
-            item = {**item, "id": old["id"], "created": old.get("created"), "edited": time.time()}
+            item = {
+                **item,
+                "id": old["id"],
+                "created": old.get("created"),
+                "edited": time.time(),
+            }
             picks = [item if p is old else p for p in picks]
         else:
             if len(picks) >= MAX_PICKS:

@@ -1,4 +1,4 @@
-"""Waveform figure bundles: the audio, one .npy per signal and metadata.json."""
+"""Waveform figure bundles: audio, a .npy per signal, metadata.json."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from nuboard.reader import RunReader
 
 
 def _log(figure: nb.WaveformFigure, key: str = "eval/vad", step: int = 3):
-    """Log `figure` in a new run and return the run, the stored item's metadata and bytes."""
+    """Log `figure` in a new run; return the run, metadata and bytes."""
     run = nb.init("w", run_name="base", capture_env=False)
     run.add_figure(key, figure, step=step)
     run.finish()
@@ -37,7 +37,8 @@ def _bundle(run, meta, data):
 def test_npy_bytes_load_with_numpy():
     values = np.array([0.5, np.nan, -2.0], dtype="<f4")
 
-    for n in (0, 3, 10**7, 10**12):  # the header is 64-byte aligned whatever its length
+    # the header is 64-byte aligned whatever its length
+    for n in (0, 3, 10**7, 10**12):
         assert (npy_bytes(b"", n).index(b"\n") + 1) % 64 == 0
 
     out = np.load(io.BytesIO(npy_bytes(values.tobytes(), 3)))
@@ -62,7 +63,10 @@ def test_mono_bundle_round_trips():
     audio = np.linspace(-0.5, 0.5, 800)
     vad = np.linspace(0, 1, 800).astype(np.float32)
     vad[100:120] = np.nan  # a gap
-    regions = {"target": [(0.01, 0.05, "speech")], "predicted": [(0.0, 0.04, "speech")]}
+    regions = {
+        "target": [(0.01, 0.05, "speech")],
+        "predicted": [(0.0, 0.04, "speech")],
+    }
     figure = nb.WaveformFigure(
         audio,
         rate,
@@ -84,16 +88,28 @@ def test_mono_bundle_round_trips():
     assert zf.read("audio.wav") == data[: meta["audio_bytes"]]
 
     with wave.open(io.BytesIO(zf.read("audio.wav"))) as w:
-        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (rate, 1, 800)
+        assert (w.getframerate(), w.getnchannels(), w.getnframes()) == (
+            rate,
+            1,
+            800,
+        )
 
     prob = np.load(io.BytesIO(zf.read("signals/speech_prob.npy")))
-    assert prob.dtype == np.float32 and np.array_equal(prob, vad, equal_nan=True)
-    assert np.array_equal(np.load(io.BytesIO(zf.read("signals/gain.npy"))), -vad, equal_nan=True)
+    assert prob.dtype == np.float32 and np.array_equal(
+        prob, vad, equal_nan=True
+    )
+    assert np.array_equal(
+        np.load(io.BytesIO(zf.read("signals/gain.npy"))), -vad, equal_nan=True
+    )
 
     info = json.loads(zf.read("metadata.json"))
     assert info["format"] == "nuboard-waveform" and info["format_version"] == 1
     assert info["run"] == {"id": run.id, "name": "base", "project": "w"}
-    assert (info["key"], info["step"], info["caption"]) == ("eval/vad", 3, "VAD")
+    assert (info["key"], info["step"], info["caption"]) == (
+        "eval/vad",
+        3,
+        "VAD",
+    )
     assert info["audio"] == {
         "file": "audio.wav",
         "sample_rate": rate,
@@ -118,7 +134,9 @@ def test_mono_bundle_round_trips():
 def test_stereo_bundle_and_relog_are_identical(tmp_path):
     rate = 16000
     t = np.arange(1600) / rate
-    audio = np.stack([np.sin(2 * np.pi * 440 * t), 0.5 * np.cos(2 * np.pi * 220 * t)])
+    audio = np.stack(
+        [np.sin(2 * np.pi * 440 * t), 0.5 * np.cos(2 * np.pi * 220 * t)]
+    )
     env = np.abs(audio[0]).astype(np.float32)
     run, meta, data = _log(nb.WaveformFigure(audio, rate, env, caption=None))
     path = tmp_path / "bundle.zip"
@@ -130,13 +148,21 @@ def test_stereo_bundle_and_relog_are_identical(tmp_path):
     figure = nb.WaveformFigure.load(path)
     assert figure.audio.shape == (2, 1600) and figure.audio.dtype == np.int16
     assert figure.sample_rate == rate and list(figure.signals) == ["signal"]
-    assert figure.range == (-1.0, 1.0) and figure.regions is None and figure.caption is None
+    assert (
+        figure.range == (-1.0, 1.0)
+        and figure.regions is None
+        and figure.caption is None
+    )
 
     # logged again, the figure is stored exactly as the first time
     _, meta2, data2 = _log(figure)
     assert data2 == data
-    assert {k: meta2[k] for k in ("signals", "range", "regions", "samples", "channels")} == {
-        k: meta[k] for k in ("signals", "range", "regions", "samples", "channels")
+    assert {
+        k: meta2[k]
+        for k in ("signals", "range", "regions", "samples", "channels")
+    } == {
+        k: meta[k]
+        for k in ("signals", "range", "regions", "samples", "channels")
     }
 
 
@@ -144,7 +170,9 @@ def test_relog_keeps_regions_and_caption(tmp_path):
     audio = np.zeros(400)
     regions = {"t": ([0, 0, 1, 1], ["noise", "speech"], 0.0125)}
     run, meta, data = _log(
-        nb.WaveformFigure(audio, 8000, audio, range=(0, 2), regions=regions, caption="c")
+        nb.WaveformFigure(
+            audio, 8000, audio, range=(0, 2), regions=regions, caption="c"
+        )
     )
     path = tmp_path / "b.zip"
     path.write_bytes(_bundle_bytes(run, meta, data))
@@ -173,7 +201,9 @@ def test_run_handle_waveform():
     vad = np.linspace(0, 1, 800)
     run = nb.init("p", run_name="base", capture_env=False)
     run.add_figure("vad", nb.WaveformFigure(audio, 8000, {"vad": vad}), step=1)
-    run.add_figure("vad", nb.WaveformFigure(audio, 8000, {"vad": vad * 0.5}), step=2)
+    run.add_figure(
+        "vad", nb.WaveformFigure(audio, 8000, {"vad": vad * 0.5}), step=2
+    )
     run.finish()
 
     handle = nb.load("p").run(run.id)

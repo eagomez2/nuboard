@@ -1,4 +1,4 @@
-"""Health checks over a run's scalars: non-finite values, spikes and throughput drops.
+"""Health checks on scalars: non-finite values, spikes, slowdowns.
 
 Each check works on at most `BUCKETS` bucketed points per metric (mean, min
 and max per bucket), so a run with millions of points is scanned in
@@ -19,9 +19,11 @@ from .series import bucket
 
 BUCKETS = 2000
 WINDOW = 25  # trailing buckets that form the baseline
-SPIKE_MADS = 10.0  # a spike is this many robust deviations above the baseline...
+# a spike is this many robust deviations above the baseline...
+SPIKE_MADS = 10.0
 SPIKE_REL = 0.15  # ...and at least this fraction of the baseline's magnitude
-DROP_FRACTION = 0.7  # throughput below this fraction of the run's median is a drop
+# throughput below this fraction of the run's median is a drop
+DROP_FRACTION = 0.7
 DROP_MIN_BUCKETS = 3  # ...for at least this many consecutive buckets
 MAX_PER_METRIC = 5
 
@@ -32,9 +34,17 @@ THROUGHPUT_RE = re.compile(
 )
 
 
-def _alert(kind: str, metric: str, rank: int, step: int, **extra: Any) -> dict[str, Any]:
+def _alert(
+    kind: str, metric: str, rank: int, step: int, **extra: Any
+) -> dict[str, Any]:
     """Build an alert dict with the common keys plus any `extra` ones."""
-    return {"kind": kind, "metric": metric, "rank": rank, "step": int(step), **extra}
+    return {
+        "kind": kind,
+        "metric": metric,
+        "rank": rank,
+        "step": int(step),
+        **extra,
+    }
 
 
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
@@ -44,10 +54,14 @@ def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
         return []
 
     d = np.diff(np.concatenate(([0], mask.astype(np.int8), [0])))
-    return list(zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist()))
+    return list(
+        zip(np.flatnonzero(d == 1).tolist(), np.flatnonzero(d == -1).tolist())
+    )
 
 
-def nonfinite(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list[dict]:
+def nonfinite(
+    metric: str, rank: int, steps: np.ndarray, values: np.ndarray
+) -> list[dict]:
     """Report the first NaN or infinite value of a series.
 
     Args:
@@ -81,7 +95,9 @@ def nonfinite(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> 
     ]
 
 
-def spikes(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list[dict]:
+def spikes(
+    metric: str, rank: int, steps: np.ndarray, values: np.ndarray
+) -> list[dict]:
     """Find sudden upward spikes, as in a loss or gradient norm.
 
     The series is bucketed to `BUCKETS` points. A bucket's maximum is a spike
@@ -105,10 +121,12 @@ def spikes(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> lis
     if n <= WINDOW + 1:
         return []
 
-    windows = np.lib.stride_tricks.sliding_window_view(mean[:-1], WINDOW)  # trailing windows
+    # trailing windows
+    windows = np.lib.stride_tricks.sliding_window_view(mean[:-1], WINDOW)
 
     with warnings.catch_warnings(), np.errstate(invalid="ignore"):
-        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN windows after a divergence
+        # all-NaN windows after a divergence
+        warnings.simplefilter("ignore", RuntimeWarning)
         base = np.nanmedian(windows, axis=1)
         mad = np.nanmedian(np.abs(windows - base[:, None]), axis=1) * 1.4826
 
@@ -133,7 +151,8 @@ def spikes(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> lis
                 value=float(peak[j]),
                 baseline=float(base[j]),
                 message=(
-                    f"{metric} spiked to {peak[j]:.4g} (baseline {base[j]:.4g})"
+                    f"{metric} spiked to {peak[j]:.4g} (baseline "
+                    f"{base[j]:.4g})"
                     f" at step {int(x[WINDOW + j]):,}"
                 ),
             )
@@ -142,7 +161,9 @@ def spikes(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> lis
     return out
 
 
-def drops(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list[dict]:
+def drops(
+    metric: str, rank: int, steps: np.ndarray, values: np.ndarray
+) -> list[dict]:
     """Find stretches where a throughput metric falls well below its median.
 
     The series is bucketed to `BUCKETS` points. A drop is at least
@@ -177,7 +198,8 @@ def drops(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list
     out = []
 
     for a, b in _runs(low):
-        if b - a < DROP_MIN_BUCKETS or a == 0:  # ramp-up at the start is not a drop
+        # ramp-up at the start is not a drop
+        if b - a < DROP_MIN_BUCKETS or a == 0:
             continue
 
         worst = float(np.min(mean[a:b]))
@@ -192,7 +214,8 @@ def drops(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list
                 value=worst,
                 baseline=median,
                 message=(
-                    f"{metric} dropped {100 * (1 - worst / median):.0f}% below its median"
+                    f"{metric} dropped {100 * (1 - worst / median):.0f}% "
+                    "below its median"
                     f" from step {int(x[a]):,} to {int(x[b - 1]):,}"
                 ),
             )
@@ -204,7 +227,9 @@ def drops(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list
     return out
 
 
-def check_series(metric: str, rank: int, steps: np.ndarray, values: np.ndarray) -> list[dict]:
+def check_series(
+    metric: str, rank: int, steps: np.ndarray, values: np.ndarray
+) -> list[dict]:
     """Run the checks that apply to one metric, chosen by its name.
 
     Every metric is checked for non-finite values; names matching `SPIKE_RE`

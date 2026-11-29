@@ -53,7 +53,11 @@ cd frontend && pnpm dev                  # terminal 2, open http://localhost:517
 ## Code style
 
 - [PEP 8](https://peps.python.org/pep-0008/), formatted by `ruff format` with
-  100-character lines.
+  79-character lines and checked by ruff's pycodestyle (`E`, `W`) and
+  pep8-naming (`N`) rules: code, comments and docstrings all fit in 79
+  columns, and exception names end in `Error`. Docstring summaries stay on one
+  line, so a long one is reworded rather than wrapped. Code blocks in the
+  Markdown docs are not formatted.
 - Google-style docstrings (`Args:`, `Returns:`, `Raises:`, `Yields:`) on every
   module, class and function, checked by ruff's `pydocstyle` rules. Constructor
   arguments are documented on the class. Inline code uses single backticks.

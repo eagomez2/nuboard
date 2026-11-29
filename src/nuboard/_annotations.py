@@ -1,8 +1,8 @@
 """Safe read-modify-write of a run's `annotations.json`.
 
-Every edit, from the viewer (properties, tags, stars, notes, audio notes) or from
-`Run.set_field` in Python, reads the file, changes it and writes it back. Three
-rules keep those edits from losing data:
+Every edit, from the viewer (properties, tags, stars, notes, audio notes) or
+from `Run.set_field` in Python, reads the file, changes it and writes it back.
+Three rules keep those edits from losing data:
 
 - One lock serializes the edits of this process, so two overlapping saves never
   read the same old file and drop each other's change.
@@ -12,8 +12,8 @@ rules keep those edits from losing data:
   process changed it meanwhile, it is read again and the edit applied on top.
 
 Training never writes `annotations.json`. Two processes editing the same run in
-the same instant are not fully covered: the check narrows that window but cannot
-close it without file locks, which fail or hang on network filesystems.
+the same instant are not fully covered: the check narrows that window but
+cannot close it without file locks, which fail or hang on network filesystems.
 """
 
 from __future__ import annotations
@@ -33,11 +33,11 @@ _lock = threading.Lock()
 
 
 class AnnotationsError(Exception):
-    """An edit of `annotations.json` that was refused, with a message for the user."""
+    """A refused edit of `annotations.json`, with a message for the user."""
 
 
-class StaleEdit(AnnotationsError):
-    """An edit started from values that changed since; `current` holds them as they are now."""
+class StaleEditError(AnnotationsError):
+    """An edit from values that changed since; `current` holds them now."""
 
     def __init__(self, current: dict[str, Any]) -> None:
         super().__init__("changed since it was opened; not saved")
@@ -45,12 +45,12 @@ class StaleEdit(AnnotationsError):
 
 
 def _empty(v: Any) -> bool:
-    """Return whether `v` means "no value", as a removed property or blank notes do."""
+    """Return whether `v` means "no value", like a removed property."""
     return v is None or v == "" or v == []
 
 
 def _same(a: Any, b: Any) -> bool:
-    """Compare two annotation values, treating every empty value alike and `True != 1`."""
+    """Compare annotation values: every empty value alike, `True != 1`."""
 
     if _empty(a) and _empty(b):
         return True
@@ -61,12 +61,14 @@ def _same(a: Any, b: Any) -> bool:
     return a == b
 
 
-def check_expected(ann: dict[str, Any], expect: Any, logged_notes: str = "") -> None:
+def check_expected(
+    ann: dict[str, Any], expect: Any, logged_notes: str = ""
+) -> None:
     """Refuse an edit whose starting values no longer match the annotations.
 
-    `expect` holds what the editor showed when the edit began: `notes` (the text)
-    and `fields` (property name to value, null when unset). Only these keys are
-    compared, so other changes made meanwhile never block a save.
+    `expect` holds what the editor showed when the edit began: `notes` (the
+    text) and `fields` (property name to value, null when unset). Only these
+    keys are compared, so other changes made meanwhile never block a save.
 
     Args:
         ann: The annotations as they are now.
@@ -75,7 +77,8 @@ def check_expected(ann: dict[str, Any], expect: Any, logged_notes: str = "") -> 
             has none.
 
     Raises:
-        StaleEdit: With the current value of every expected key, if any differs.
+        StaleEditError: With the current value of every expected key, if any
+            differs.
     """
 
     if not isinstance(expect, dict):
@@ -85,7 +88,9 @@ def check_expected(ann: dict[str, Any], expect: Any, logged_notes: str = "") -> 
     stale = False
 
     if "notes" in expect:
-        notes = ann.get("notes") if ann.get("notes") is not None else logged_notes
+        notes = (
+            ann.get("notes") if ann.get("notes") is not None else logged_notes
+        )
         current["notes"] = notes
         stale |= not _same(notes, expect["notes"])
 
@@ -100,7 +105,7 @@ def check_expected(ann: dict[str, Any], expect: Any, logged_notes: str = "") -> 
             stale |= not _same(now, value)
 
     if stale:
-        raise StaleEdit(current)
+        raise StaleEditError(current)
 
 
 def update_annotations(
@@ -112,8 +117,9 @@ def update_annotations(
 
     Args:
         run_dir: The run folder.
-        change: Changes the annotations in place. It may be called more than once
-            (each time on a fresh read), so it must only depend on its argument.
+        change: Changes the annotations in place. It may be called more than
+            once (each time on a fresh read), so it must only depend on its
+            argument.
         attempts: How many times to re-read when another process keeps changing
             the file between the read and the write.
 
@@ -121,8 +127,8 @@ def update_annotations(
         The annotations as written.
 
     Raises:
-        AnnotationsError: If the file is not valid JSON, stays locked by another
-            program, or keeps changing; the file is left as it was.
+        AnnotationsError: If the file is not valid JSON, stays locked by
+            another program, or keeps changing; the file is left as it was.
     """
     path = run_dir / ANNOTATIONS
 
@@ -132,24 +138,28 @@ def update_annotations(
             ann = _read_strict(path, run_dir)
             change(ann)
 
-            if _stamp(path) != before:  # changed by another process: read it again
+            # changed by another process: read it again
+            if _stamp(path) != before:
                 continue
 
             try:
                 _fs.atomic_write_json(path, ann)
             except PermissionError as exc:
                 raise AnnotationsError(
-                    f"{ANNOTATIONS} of {run_dir.name} is locked by another program; "
+                    f"{ANNOTATIONS} of {run_dir.name} is locked by another "
+                    "program; "
                     "not saved, try again"
                 ) from exc
 
             return ann
 
-    raise AnnotationsError(f"{ANNOTATIONS} of {run_dir.name} kept changing; not saved, try again")
+    raise AnnotationsError(
+        f"{ANNOTATIONS} of {run_dir.name} kept changing; not saved, try again"
+    )
 
 
 def _read_strict(path: Path, run_dir: Path) -> dict[str, Any]:
-    """Read the annotations, `{}` if there are none; refuse a file that cannot be read."""
+    """Read the annotations (`{}` if none); refuse an unreadable file."""
 
     try:
         with open(path, encoding="utf-8") as f:
@@ -183,7 +193,7 @@ def _read_strict(path: Path, run_dir: Path) -> dict[str, Any]:
 
 
 def _stamp(path: Path) -> tuple[int, int, int] | None:
-    """Return what changes when the file is replaced or rewritten, or None if it is missing."""
+    """Return what changes when the file is rewritten, None if missing."""
 
     try:
         st = os.stat(path)
