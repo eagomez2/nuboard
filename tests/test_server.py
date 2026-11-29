@@ -191,6 +191,41 @@ def test_saved_queries(client):
     )
 
 
+def test_saved_queries_replace_renames_and_orders(client):
+    client.post("/api/queries", json={"add": {"name": "A", "query": "lr < 1"}})
+    client.post("/api/queries", json={"add": {"name": "B", "query": "group by lr"}})
+    # the whole list in a new order, one renamed, one edited, a repeat dropped
+    r = client.post(
+        "/api/queries",
+        json={
+            "replace": [
+                {"name": " By lr ", "query": "group by lr"},
+                {"name": "", "query": " lr < 0.5 "},
+                {"name": "again", "query": "group by lr"},
+            ]
+        },
+    )
+    assert r.json() == {
+        "queries": [
+            {"name": "By lr", "query": "group by lr"},
+            {"name": "lr < 0.5", "query": "lr < 0.5"},
+        ]
+    }
+    assert client.get("/api/queries").json() == r.json()
+    # one bad entry refuses the whole list, naming it, and keeps what was saved
+    bad = client.post(
+        "/api/queries",
+        json={"replace": [{"name": "Broken", "query": "where = 1"}]},
+    )
+    assert bad.status_code == 400
+    assert bad.json()["error"].startswith('"Broken": not a valid query')
+    assert client.post("/api/queries", json={"replace": [1]}).status_code == 400
+    assert client.get("/api/queries").json() == r.json()
+    # an empty list deletes them all
+    r = client.post("/api/queries", json={"replace": []})
+    assert r.json() == {"queries": []}
+
+
 def test_saved_queries_skip_a_malformed_file(tmp_path):
     from nuboard.server.routes.projects import QUERIES_FILE
 

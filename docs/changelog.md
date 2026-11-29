@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Manage saved queries.** The query bar's **▾** menu has **Manage
+  queries…**: rename, edit, reorder and remove saved queries in one dialog,
+  and start from examples of useful expressions (**Use** or **Add to
+  mine**). Every query is checked on **Save**. `POST /api/queries` takes
+  `{"replace": [...]}` for this; `queries.json` is unchanged.
+- **Queries can start with `not`.** `not eval/acc exists` was refused
+  unless written as `where not eval/acc exists`.
+
 ## 0.34.0
 
 Suggestions in the query bar, several charts to a report at once, and the

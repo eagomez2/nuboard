@@ -349,7 +349,8 @@ class _Parser:
         if self.peek("kw", "where"):
             self.take()
             q.where = self.expr()
-        elif self.i < len(self.t) and not self.peek("kw"):
+        elif self.i < len(self.t) and (not self.peek("kw") or self.peek("kw", "not")):
+            # a condition, including one that starts with `not`
             q.where = self.expr()
 
         while self.i < len(self.t):

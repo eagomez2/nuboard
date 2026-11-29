@@ -14,6 +14,40 @@ test('runs table lists the demo projects and filters with the query bar', async 
   await expect(page).toHaveURL(/q=where/);
 });
 
+test('saved queries are renamed, reordered and taken from examples in Manage queries', async ({ page }) => {
+  await page.goto('/#/runs?q=where%20status%20%3D%20crashed');
+  await expect(page.locator('.body .row')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  await page.getByRole('button', { name: 'Save this query…' }).click();
+  await page.getByRole('dialog').getByRole('textbox').fill('Crashed');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  await page.getByRole('button', { name: 'Manage queries…' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Saved queries' });
+  await expect(dlg.getByLabel('Name').first()).toHaveValue('Crashed');
+  await dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Add to mine' }).click();
+  await expect(dlg.locator('.ex', { hasText: 'Still running' }).getByRole('button', { name: 'Added' })).toBeDisabled();
+  await dlg.getByRole('button', { name: 'Move Still running up' }).click();
+  await dlg.getByLabel('Name').first().fill('Live now');
+  // a query that does not parse is refused with its name, and nothing is written
+  await dlg.getByLabel('Query').nth(1).fill('where = 1');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dlg.getByRole('alert')).toContainText('"Crashed": not a valid query');
+  await dlg.getByLabel('Query').nth(1).fill('status = crashed');
+  await dlg.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dlg).toBeHidden();
+
+  await page.getByRole('button', { name: 'Saved and recent queries' }).click();
+  const names = page.locator('.menu .mname');
+  await expect(names).toHaveText(['Live now', 'Crashed']);
+  await names.first().click();
+  await expect(page).toHaveURL(/q=status/);
+
+  // clean up the workspace's queries.json for the other tests
+  await page.request.post('/api/queries', { data: { replace: [] } });
+});
+
 test('compare two runs shows a config diff', async ({ page }) => {
   await page.goto('/#/runs?project=vit-ablations');
   const boxes = page.locator('.body .row input[type=checkbox]');

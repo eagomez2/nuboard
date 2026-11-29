@@ -49,6 +49,9 @@ def names(q):
         ("train/loss exists", ["a", "b"]),
         ("status in (crashed, running)", ["b", "c"]),
         ("name ~ '^[ab]$'", ["a", "b"]),
+        # `where` is optional before a condition that starts with `not`
+        ("not train/loss exists", ["c"]),
+        ("not (status = crashed) order by started", ["c", "a"]),
         ("order by started desc", ["a", "c", "b"]),
         ("order by train/loss.min limit 1", ["a"]),
     ],

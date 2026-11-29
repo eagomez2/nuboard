@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import QueriesDialog from './QueriesDialog.svelte';
   import { router } from '../lib/router.svelte';
   import { app } from '../lib/state.svelte';
   import { api } from '../lib/api';
@@ -46,6 +47,7 @@
   let saved = $state<SavedQuery[]>([]);
   let recent = $state<string[]>([]);
   let menuError = $state('');
+  let managing = $state(false);
   let box: HTMLElement;
 
   const current = $derived(text.trim());
@@ -340,10 +342,20 @@
               : 'Save the query in the bar'}
           onclick={saveCurrent}>Save this query…</button
         >
+        <button
+          type="button"
+          class="btn btn-ghost"
+          title="Rename, edit, reorder and delete saved queries, or start from an example"
+          onclick={() => {
+            menu = false;
+            managing = true;
+          }}>Manage queries…</button
+        >
       </div>
     </div>
   {/if}
 </form>
+<QueriesDialog bind:open={managing} onuse={use} onsaved={(q) => (saved = q)} />
 {#if app.runs?.error}
   <div class="qerr" role="alert">{app.runs.error}</div>
 {/if}
@@ -554,7 +566,9 @@
   }
   .mfoot {
     display: flex;
-    justify-content: flex-end;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    gap: 6px;
     margin-top: 6px;
     padding: 8px 4px 2px;
     border-top: 1px solid var(--border);

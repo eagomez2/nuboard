@@ -340,9 +340,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def queries_save(request: Request) -> Response:
         """Add a saved query or delete one, and return the saved queries.
 
-        The JSON body is `{"add": {"name": ..., "query": ...}}` or `{"delete": <query>}`.
-        Adding a query that is saved already renames it. A query that does not parse is
-        refused, and so are names and queries longer than the limits below.
+        The JSON body is `{"add": {"name": ..., "query": ...}}`, `{"delete": <query>}`
+        or `{"replace": [{"name": ..., "query": ...}, ...]}`, which writes the whole
+        list in its order (the query bar's Manage queries dialog). Adding a query that
+        is saved already renames it. A query that does not parse is refused, and so
+        are names and queries longer than the limits below.
         """
 
         if not request.headers.get("content-type", "").startswith("application/json"):
@@ -353,21 +355,52 @@ def routes(ctx: Context) -> list[BaseRoute]:
         body = body if isinstance(body, dict) else {}
         add = body.get("add")
 
-        if isinstance(add, dict):
-            query = str(add.get("query", "")).strip()
-            name = str(add.get("name", "")).strip() or query
+        def checked(entry: object) -> dict[str, str] | str:
+            """Return a trimmed `{"name", "query"}`, or the reason it is refused."""
+
+            if not isinstance(entry, dict):
+                return "each saved query is an object with a name and a query"
+
+            query = str(entry.get("query", "")).strip()
+            name = str(entry.get("name", "")).strip() or query
 
             if not query:
-                return JSON({"error": "the query is empty"}, status_code=400)
+                return "the query is empty"
 
             if len(query) > MAX_QUERY or len(name) > MAX_QUERY_NAME:
-                return JSON({"error": "the name or the query is too long"}, status_code=400)
+                return "the name or the query is too long"
 
             try:
                 parse(query)
             except QueryError as exc:
-                return JSON({"error": f"not a valid query: {exc}"}, status_code=400)
+                return f"not a valid query: {exc}"
 
+            return {"name": name, "query": query}
+
+        if isinstance(body.get("replace"), list):
+            items = []
+
+            for entry in body["replace"]:
+                got = checked(entry)
+
+                if isinstance(got, str):
+                    label = entry.get("name") if isinstance(entry, dict) else None
+                    what = f'"{label}": ' if isinstance(label, str) and label.strip() else ""
+                    return JSON({"error": what + got}, status_code=400)
+
+                # the same query twice keeps its first name and place
+                if all(q["query"] != got["query"] for q in items):
+                    items.append(got)
+
+            if len(items) > MAX_QUERIES:
+                return JSON({"error": f"at most {MAX_QUERIES} saved queries"}, status_code=400)
+        elif isinstance(add, dict):
+            got = checked(add)
+
+            if isinstance(got, str):
+                return JSON({"error": got}, status_code=400)
+
+            name, query = got["name"], got["query"]
             items = [q for q in items if q["query"] != query]
 
             if len(items) >= MAX_QUERIES:
@@ -377,7 +410,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         elif isinstance(body.get("delete"), str):
             items = [q for q in items if q["query"] != body["delete"]]
         else:
-            return JSON({"error": "expected add or delete"}, status_code=400)
+            return JSON({"error": "expected add, delete or replace"}, status_code=400)
 
         _fs.atomic_write_json(queries_file, {"queries": items})
         return JSON({"queries": items})
