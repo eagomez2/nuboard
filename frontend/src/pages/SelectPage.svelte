@@ -7,7 +7,7 @@
   import { ask, confirmAction, notice } from '../lib/dialog.svelte';
   import { directionOf } from '../lib/directions.svelte';
   import { FullScreen } from '../lib/fullscreen.svelte';
-  import { fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
+  import { defaultStat, fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
   import { onLive } from '../lib/live';
   import { addSnapshotToReport } from '../lib/reports.svelte';
   import { prefs, router } from '../lib/router.svelte';
@@ -36,8 +36,8 @@
   const metrics = $derived(router.list('m'));
   const overrides = $derived(router.get('dirs').split(','));
   const dirInfo = $derived(metrics.map((m, i) => directionOf(projects, m, true, overrides[i] || null)));
-  // projects that disagree, with no choice made here: higher is better until one is picked
-  const dirs = $derived(dirInfo.map((g): Dir => g.direction ?? 'max'));
+  // projects that disagree, with no choice made here: the guess from the name until one is picked
+  const dirs = $derived(dirInfo.map((g, i): Dir => g.direction ?? defaultStat(metrics[i])));
 
   function setMetrics(list: string[], own: string[]) {
     router.set({ m: list.length ? list.join(',') : null, dirs: own.some(Boolean) ? own.join(',') : null });
@@ -791,7 +791,7 @@
             class:guess={!g.set && !overrides[i]}
             class:mixed={!!g.mixed && !overrides[i]}
             title={g.mixed && !overrides[i]
-              ? `The projects shown disagree on ${m}. Click to choose for this view.`
+              ? `The projects shown disagree on ${m}; ranked as ${dirs[i] === 'min' ? 'lower' : 'higher'} is better (a guess from the name) until you choose. Click to choose for this view.`
               : `${dirs[i] === 'min' ? 'Lower' : 'Higher'} is better${g.set ? '' : ' (a guess from the name)'}. Click to flip it for this view.`}
             aria-label="Direction of {m}: {dirs[i]}"
             onclick={() => flip(i)}>{g.mixed && !overrides[i] ? '↕' : arrow(dirs[i])}</button

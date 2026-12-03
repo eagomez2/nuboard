@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Which way is better is read the same everywhere.** Media's **At scalar min/max** and the Charts **Best** card start on the project's saved direction, like the Shortlist, Runs and Sweeps. When the projects shown disagree, the Shortlist ranks by the guess from the name until you choose, not always "higher is better". The guess now looks at whole words of the name, so `answer_acc` or `power` are no longer taken for a word error rate (#125).
 - **Picks get the right checkpoint.** A checkpoint saved without `step=` now has its step guessed from every scalar the run logged, not only the ones chosen, so one saved before its evaluation is no longer put at the previous step. Guessed steps are marked wherever a checkpoint is offered, the pick dialog no longer preselects a checkpoint of another step, and the pencil on a pick changes its artifact as well as its note (#123).
 - **Shortlist never loses a chosen step or a scalar's best candidate.** Compared and picked steps are always sent to the page, even when they are off the shortlist and outside the sample of other steps, and with more than 5,000 candidates the best one of each scalar is still sent, so the Best marks stay true (#121).
 - **Shortlist Picks show scalars as a name and value table.** The **Why** column is wider so comments wrap less, and **Artifact** moved to the last column before the buttons (#118).
