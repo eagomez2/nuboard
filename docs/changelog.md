@@ -1,28 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.36.1
 
-- **Shortlist Compare: Pick this step under the right column.** With **Order by rank** on, the row of **Pick this step** buttons kept the original order, so a button could pick a different step than the column above it (#111).
-- **Shortlist Picks: edit and remove are always in reach.** A pick with many scalars pushed the **Edit pick** and **Remove pick** buttons out of the card; the scalars now wrap and the table scrolls sideways (#112).
+Ranking in Shortlist Compare, room for more steps side by side, and a comparison that is kept between visits. No new dependencies; run folders, `picks.json` and the public Python API are unchanged.
+
+- **Shortlist Compare ranks the steps compared.** Each step is placed on every scalar (1st, 2nd, ...) by its arrow, and the places are averaged into a rank shown on each column and in **Summary**, with each step's **Worst place**. Only the order counts, so a WER and a dB score weigh the same. Each value shows its place and its difference from the best in the scalar's own units; the rank among all candidates moved to its tooltip. **Order by rank** sorts the columns (kept in the URL as `corder=rank`).
+- **Compare holds up to 12 steps** (was 6): the table scrolls sideways with the scalar names kept in view, and the names column can be widened by dragging its edge, or fitted to the longest name with a double-click.
 - **Shortlist Compare keeps the chosen steps.** The browser remembers them for the projects shown, so a link or a new tab brings the last comparison back, and chosen steps the table cannot show are listed with a way to forget them (#113).
 - **Add every matching scalar at once.** The scalar picker under **Better means** offers **Add all N matching** for a typed filter (#114).
-
-## 0.36.0
-
-Ranking in Shortlist Compare, and room for more steps side by side. No new
-dependencies; run folders, `picks.json` and the public Python API are
-unchanged.
-
-- **Shortlist Compare ranks the steps compared.** Each step is placed on
-  every scalar (1st, 2nd, ...) by its arrow, and the places are averaged
-  into a rank shown on each column and in **Summary**, with each step's
-  **Worst place**. Only the order counts, so a WER and a dB score weigh the
-  same. Each value shows its place and its difference from the best in the
-  scalar's own units; the rank among all candidates moved to its tooltip.
-  **Order by rank** sorts the columns (kept in the URL as `corder=rank`).
-- **Compare holds up to 12 steps** (was 6): the table scrolls sideways with
-  the scalar names kept in view, and the names column can be widened by
-  dragging its edge, or fitted to the longest name with a double-click.
+- **Shortlist Picks: edit and remove are always in reach.** A pick with many scalars pushed the **Edit pick** and **Remove pick** buttons out of the card; the scalars now wrap and the table scrolls sideways (#112).
 
 ## 0.35.0
 
