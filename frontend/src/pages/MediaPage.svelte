@@ -304,6 +304,8 @@
         .filter(([k, n]) => k && Number.isFinite(n)),
     ),
   );
+  // runs given more than one picked step: one card each, at the last one
+  const pickedTwice = $derived(router.list('mat').length - pickedAt.size);
   const allSteps = $derived(
     [...new Set([...byKey.values()].flatMap((v) => [...v.runs.values()].flatMap((l) => l.map((i) => i.step))))].sort(
       (a, b) => a - b,
@@ -765,7 +767,12 @@
         />
         <span class="faint small">each run shows the item logged closest to the step of its {bestDir}</span>
       {:else if mode === 'picked'}
-        <span class="faint small">each run shows the item logged closest to its picked step</span>
+        <span class="faint small"
+          >each run shows the item logged closest to its picked step{#if pickedTwice}; {pickedTwice} run{pickedTwice ===
+            1
+              ? ' has'
+              : 's have'} more than one pick, and show{pickedTwice === 1 ? 's' : ''} the last one opened{/if}</span
+        >
       {/if}
       <span class="spacer"></span>
       <span class="label">Grid</span>

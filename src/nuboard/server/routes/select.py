@@ -207,33 +207,28 @@ def routes(ctx: Context) -> list[BaseRoute]:
             np.argsort(first if dirs[0] == "min" else -first, kind="stable")
         ]
 
+        # rows the page has chosen: always sent, whatever the cut or the
+        # sample keeps
+        wanted = np.zeros(len(idx), dtype=bool)
+
+        if keep and runs:
+            index = {r["key"]: i for i, r in enumerate(runs)}
+
+            for k, st in (_row_id(x) for x in keep[:MAX_KEEP]):
+                if k in index and st is not None:
+                    wanted |= (idx == index[k]) & (steps == st)
+
         if len(on) > MAX_FRONT:
             # the cut keeps the best row of every scalar, so the page's
-            # "best" marks stay true
+            # "best" marks stay true, and the chosen rows
             sign = np.array([1.0 if d == "min" else -1.0 for d in dirs])
-            tops = np.argmin(values[on] * sign, axis=0)
+            tops = on[np.argmin(values[on] * sign, axis=0)]
             cut = on[:MAX_FRONT]
-            on = np.concatenate([cut, np.setdiff1d(on[tops], cut)])
+            extra = np.union1d(tops, on[wanted[on]])
+            on = np.concatenate([cut, np.setdiff1d(extra, cut)])
 
         off = np.flatnonzero(~front)
-        # rows the page has chosen: always sent, whatever the sample keeps
-        wanted = np.zeros(0, np.int64)
-
-        if keep and len(off):  # rows the page chose
-            index = {r["key"]: i for i, r in enumerate(runs)}
-            pairs = [
-                (index[k], s)
-                for k, s in (_row_id(x) for x in keep[:MAX_KEEP])
-                if k in index and s is not None
-            ]
-
-            if pairs:
-                hit = np.zeros(len(off), dtype=bool)
-
-                for i, s in pairs:
-                    hit |= (idx[off] == i) & (steps[off] == s)
-
-                wanted = off[hit]
+        wanted = off[wanted[off]]
 
         if len(off) > MAX_POINTS:
             rest = np.setdiff1d(off, wanted)
