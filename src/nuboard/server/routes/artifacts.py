@@ -180,7 +180,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
                     if project is not None:
                         k = (project, ref.get("artifact"), ref.get("version"))
-                        into.setdefault(k, []).append(r["key"])
+                        keys = into.setdefault(k, [])
+
+                        # a run may use (or record) a version twice
+                        if r["key"] not in keys:
+                            keys.append(r["key"])
 
         out = []
         want = request.query_params.get("project")

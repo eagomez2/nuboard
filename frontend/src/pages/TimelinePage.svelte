@@ -71,12 +71,13 @@
       .catch(() => (artifacts = []));
   });
 
+  const started = $derived(app.visibleRuns().filter((r) => r.started));
+  // the newest MAX_ROWS runs, laid out by project, then start
   const runs = $derived(
-    app
-      .visibleRuns()
-      .filter((r) => r.started)
-      .sort((a, b) => a.project.localeCompare(b.project) || (a.started ?? 0) - (b.started ?? 0))
-      .slice(0, MAX_ROWS),
+    [...started]
+      .sort((a, b) => (b.started ?? 0) - (a.started ?? 0))
+      .slice(0, MAX_ROWS)
+      .sort((a, b) => a.project.localeCompare(b.project) || (a.started ?? 0) - (b.started ?? 0)),
   );
   const endOf = (r: RunBrief) =>
     r.ended ?? (r.status === 'running' ? now : (r.heartbeat ?? (r.started ?? 0) + (r.duration ?? 0)));
@@ -294,7 +295,9 @@
 <div class="card panel" class:full={fs.on} bind:this={fs.el}>
   <div class="toolbar">
     <span class="muted">
-      {runs.length} runs · up to {stats.peak} at once · {fmtDuration(stats.total)} of run time
+      {runs.length < started.length
+        ? `the newest ${runs.length.toLocaleString()} of ${started.length.toLocaleString()}`
+        : runs.length} runs · up to {stats.peak} at once · {fmtDuration(stats.total)} of run time
     </span>
     {#if timeZone.pref !== LOCAL}<span
         class="faint small axiszone"
@@ -418,11 +421,11 @@
                 <circle class="alertdot" cx={x0 - 6} cy={y + ROW / 2} r="3" />
               {/if}
             </g>
-            {#each made.get(r.key) ?? [] as a (`${a.name}:${a.version}`)}
+            {#each made.get(r.key) ?? [] as a (`${a.project}|${a.name}|${a.version}`)}
               {@const ax = xOf(Math.min(Math.max(a.manifest.created ?? endOf(r), r.started ?? 0), endOf(r)))}
               <g class="art">
                 <rect x={ax - 4} y={y + ROW / 2 - 4} width="8" height="8" transform="rotate(45 {ax} {y + ROW / 2})" />
-                <title>{a.name}:v{a.version}</title>
+                <title>{a.project !== r.project ? `${a.project}/` : ''}{a.name}:v{a.version}</title>
               </g>
             {/each}
           {/if}

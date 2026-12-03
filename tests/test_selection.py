@@ -452,3 +452,14 @@ def test_a_picks_checkpoint_in_another_project_is_kept_by_its_path(client):
         "/api/picks", json={"project": "vit", "pick": own}
     ).json()["pick"]
     assert saved["checkpoint"] == {"artifact": "m", "version": None}
+
+    # a project name that cannot be found is kept, not taken for "vit"
+    lost = {**sent, "checkpoint": {"artifact": "m", "project": "gone"}}
+    saved = client.post(
+        "/api/picks", json={"project": "vit", "pick": lost}
+    ).json()["pick"]
+    assert saved["checkpoint"] == {
+        "artifact": "m",
+        "version": None,
+        "project": "gone",
+    }

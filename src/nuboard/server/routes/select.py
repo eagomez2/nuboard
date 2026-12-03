@@ -334,7 +334,9 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 ckpt = pick.get("checkpoint")
 
                 # the project of a checkpoint kept elsewhere, by its name here
-                if isinstance(ckpt, dict) and ckpt.get("project_path"):
+                if isinstance(ckpt, dict) and isinstance(
+                    ckpt.get("project_path"), str
+                ):
                     there = Path(os.path.normpath(pdir / ckpt["project_path"]))
                     ckpt = {**ckpt, "project": ctx.name_of(there)}
 
@@ -384,6 +386,15 @@ def routes(ctx: Context) -> list[BaseRoute]:
                         ckpt["project_path"] = Path(
                             os.path.relpath(tdir.resolve(), pdir.resolve())
                         ).as_posix()
+                    elif (
+                        tdir is None
+                        and isinstance(there, str)
+                        and there
+                        and "project_path" not in ckpt
+                    ):
+                        # a name this viewer cannot find: kept as sent, never
+                        # taken for the pick's own project
+                        ckpt["project"] = there
 
                     pick["checkpoint"] = ckpt
 

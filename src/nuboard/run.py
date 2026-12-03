@@ -2046,9 +2046,13 @@ class Run:
         _warn_if_changed(art)
 
         with self._meta_lock:
-            self._meta.setdefault("inputs", []).append(
-                self._artifact_record(art, project, home)
-            )
+            record = self._artifact_record(art, project, home)
+            inputs = self._meta.setdefault("inputs", [])
+
+            # used again (as after a resume): recorded once
+            if record not in inputs:
+                inputs.append(record)
+
             self._save_meta()
 
         return art
