@@ -292,7 +292,17 @@
   const showEmpty = $derived(router.get('mempty') === '1');
 
   // -- which step -------------------------------------------------------------------
-  const mode = $derived(router.get('mmode', 'latest') as 'latest' | 'step' | 'best');
+  const mode = $derived(router.get('mmode', 'latest') as 'latest' | 'step' | 'best' | 'picked');
+  // `mat`: the step of each run (`key@step,...`), as the Shortlist's Picks open it; mode `picked`
+  // shows each run at its own step
+  const pickedAt = $derived(
+    new Map(
+      router
+        .list('mat')
+        .map((id) => [id.slice(0, id.lastIndexOf('@')), Number(id.slice(id.lastIndexOf('@') + 1))] as const)
+        .filter(([k, n]) => k && Number.isFinite(n)),
+    ),
+  );
   const allSteps = $derived(
     [...new Set([...byKey.values()].flatMap((v) => [...v.runs.values()].flatMap((l) => l.map((i) => i.step))))].sort(
       (a, b) => a - b,
@@ -343,7 +353,7 @@
   // PR curves or distributions of every run under one key, overlaid on one chart above the cards
   function prOverlay(cards: { run: RunBrief; items: MediaItem[] }[]) {
     return cards.flatMap((c) => {
-      const it = shownItem(c.items, targetFor(c.run.key), mode === 'best');
+      const it = shownItem(c.items, targetFor(c.run.key), mode === 'best' || mode === 'picked');
       return it && it.index !== undefined
         ? [
             {
@@ -360,6 +370,7 @@
   function targetFor(runKey: string): number | null {
     if (mode === 'step') return pickedStep;
     if (mode === 'best') return best[runKey]?.step ?? null;
+    if (mode === 'picked') return pickedAt.get(runKey) ?? null;
     return null;
   }
 
@@ -495,7 +506,7 @@
   const shownPicks = $derived(
     [...(pinned ? [pinned] : []), ...sections].flatMap((s) =>
       s.cards.flatMap((c) => {
-        const it = shownItem(c.items, targetFor(c.run.key), mode === 'best');
+        const it = shownItem(c.items, targetFor(c.run.key), mode === 'best' || mode === 'picked');
         return it && it.index !== undefined ? [{ id: pickId(c.run, it), run: c.run, item: it }] : [];
       }),
     ),
@@ -717,6 +728,9 @@
         <button aria-pressed={mode === 'latest'} onclick={() => router.set({ mmode: null })}>Latest</button>
         <button aria-pressed={mode === 'step'} onclick={() => router.set({ mmode: 'step' })}>Pick step</button>
         <button aria-pressed={mode === 'best'} onclick={() => router.set({ mmode: 'best' })}>At scalar min/max</button>
+        {#if pickedAt.size}<button aria-pressed={mode === 'picked'} onclick={() => router.set({ mmode: 'picked' })}
+            >At picked steps</button
+          >{/if}
       </div>
       {#if mode === 'step' && allSteps.length}
         <label class="slider">
@@ -741,6 +755,8 @@
           onstat={(s) => setBestDir(s as Extreme)}
         />
         <span class="faint small">each run shows the item logged closest to the step of its {bestDir}</span>
+      {:else if mode === 'picked'}
+        <span class="faint small">each run shows the item logged closest to its picked step</span>
       {/if}
       <span class="spacer"></span>
       <span class="label">Grid</span>
@@ -909,7 +925,7 @@
               run={c.run}
               items={c.items}
               target={targetFor(c.run.key)}
-              nearest={mode === 'best'}
+              nearest={mode === 'best' || mode === 'picked'}
               title={c.title}
               tip={c.tip}
               color={seriesVar(runIndex.get(c.run.key) ?? 0)}
@@ -1049,7 +1065,7 @@
                   run={c.run}
                   items={c.items}
                   target={targetFor(c.run.key)}
-                  nearest={mode === 'best'}
+                  nearest={mode === 'best' || mode === 'picked'}
                   title={c.title}
                   tip={c.tip}
                   color={seriesVar(runIndex.get(c.run.key) ?? 0)}
@@ -1074,7 +1090,7 @@
                 run={c.run}
                 items={c.items}
                 target={targetFor(c.run.key)}
-                nearest={mode === 'best'}
+                nearest={mode === 'best' || mode === 'picked'}
                 title={c.title}
                 color={seriesVar(runIndex.get(c.run.key) ?? 0)}
                 {player}

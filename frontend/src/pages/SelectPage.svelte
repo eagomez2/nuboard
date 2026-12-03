@@ -549,6 +549,54 @@
     await api.savePick(p.project, { ...p, note: got[0] }).catch((e) => notice('Not saved', e.message));
     await loadPicks();
   }
+  // ---- picks chosen to open together (Picks tab) ----
+  const pickId = (p: SavedPick) => `${p.project}|${p.id}`;
+  let pickSel = $state<string[]>([]);
+  const chosenPicks = $derived(shownPicks.filter((p) => pickSel.includes(pickId(p))));
+  const openable = $derived(chosenPicks.filter((p) => p.key));
+  function togglePick(p: SavedPick) {
+    const id = pickId(p);
+    pickSel = pickSel.includes(id) ? pickSel.filter((x) => x !== id) : [...pickSel, id];
+  }
+  const allPicked = $derived(shownPicks.length > 0 && shownPicks.every((p) => pickSel.includes(pickId(p))));
+  // the scalars of the chosen picks, in the order they were first chosen, with their directions
+  function pickScalars(list: SavedPick[]): [string[], Dir[]] {
+    const ms: string[] = [];
+    const ds: Dir[] = [];
+    for (const p of list)
+      for (const m of Object.keys(p.metrics))
+        if (!ms.includes(m)) {
+          ms.push(m);
+          ds.push((p.directions[m] as Dir) ?? 'max');
+        }
+    return [ms, ds];
+  }
+  function comparePicks() {
+    const [ms, ds] = pickScalars(openable);
+    router.set({
+      pane: 'compare',
+      rows: openable
+        .map((p) => rowId(p.key!, p.step))
+        .slice(-MAX_COMPARE)
+        .join(','),
+      m: ms.join(',') || null,
+      dirs: ds.join(',') || null,
+    });
+  }
+  function chartPicks() {
+    const keys = [...new Set(openable.map((p) => p.key!))];
+    router.go('charts', { sel: keys.join(','), metric: pickScalars(openable)[0][0] ?? null, tab: null });
+  }
+  function mediaPicks() {
+    const keys = [...new Set(openable.map((p) => p.key!))];
+    router.go('media', {
+      sel: keys.join(','),
+      mmode: 'picked',
+      mat: openable.map((p) => rowId(p.key!, p.step)).join(','),
+      tab: null,
+    });
+  }
+
   async function removePick(p: SavedPick) {
     if (
       !(await confirmAction('Remove this pick?', `${p.run_name || p.run} at step ${p.step.toLocaleString()}`, {
@@ -587,6 +635,13 @@
       <table>
         <thead
           ><tr
+            ><th class="ck"
+              ><input
+                type="checkbox"
+                aria-label="Choose every pick"
+                checked={allPicked}
+                onchange={() => (pickSel = allPicked ? [] : shownPicks.map(pickId))}
+              /></th
             ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Why</th><th
               class="l">When</th
             ><th class="l">Artifact</th><th></th></tr
@@ -594,7 +649,15 @@
         >
         <tbody>
           {#each [...shownPicks].reverse() as p (p.project + p.id)}
-            <tr>
+            <tr class:chosen={pickSel.includes(pickId(p))}>
+              <td class="ck"
+                ><input
+                  type="checkbox"
+                  aria-label="Choose the pick of {p.run_name || p.run} at step {p.step}"
+                  checked={pickSel.includes(pickId(p))}
+                  onchange={() => togglePick(p)}
+                /></td
+              >
               <td class="l"
                 ><span class="flag"><Icon name="flag" size={13} /></span>
                 <span class="mono">{p.run_name || p.run}</span>
@@ -628,14 +691,6 @@
                   >{:else}<span class="faint">None</span>{/if}</td
               >
               <td class="actions">
-                {#if p.key}<button
-                    class="btn btn-ghost sm icon-btn"
-                    title="Open this run in Charts"
-                    aria-label="Open {p.run_name || p.run} in Charts"
-                    onclick={() =>
-                      router.go('charts', { sel: p.key!, metric: Object.keys(p.metrics)[0] ?? null, tab: null })}
-                    ><Icon name="charts" size={14} /></button
-                  >{/if}
                 <button
                   class="btn btn-ghost sm icon-btn"
                   title="Edit the note and artifact"
@@ -655,6 +710,34 @@
       </table>
     {/if}
   </div>
+  {#if chosenPicks.length}
+    <div class="selpad" aria-hidden="true"></div>
+    <div class="selbar" role="toolbar" aria-label="Chosen picks">
+      <span class="selcount">{chosenPicks.length} pick{chosenPicks.length === 1 ? '' : 's'} chosen</span>
+      <span class="sep" aria-hidden="true"></span>
+      <button
+        class="btn btn-primary"
+        disabled={!openable.length}
+        title="Compare these runs at their picked steps, on the scalars they were picked with"
+        onclick={comparePicks}><Icon name="compare" size={15} /> Compare side by side</button
+      >
+      <button class="btn" disabled={!openable.length} title="Show only these runs in Charts" onclick={chartPicks}
+        ><Icon name="charts" size={15} /> Open in Charts</button
+      >
+      <button
+        class="btn"
+        disabled={!openable.length}
+        title="Show only these runs in Media, each at its picked step"
+        onclick={mediaPicks}><Icon name="media" size={15} /> Open in Media</button
+      >
+      <button
+        class="btn btn-ghost icon"
+        title="Clear the chosen picks"
+        aria-label="Clear the chosen picks"
+        onclick={() => (pickSel = [])}><Icon name="x" size={16} /></button
+      >
+    </div>
+  {/if}
 {:else if tab !== 'compare'}
   <div class="body">
     <aside class="card crit">
@@ -1728,6 +1811,12 @@
   }
   tr.chosen td {
     background: var(--accent-soft);
+  }
+  th.ck,
+  td.ck {
+    width: 28px;
+    padding-right: 0;
+    text-align: left;
   }
   tr.picked td {
     background: var(--warn-bg);
