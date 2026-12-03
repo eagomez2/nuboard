@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyFilter, splitMarked } from '../src/lib/keyfilter';
+import { hasFilterSyntax, keyFilter, splitMarked } from '../src/lib/keyfilter';
 
 const keys = [
   'config.optim.lr',
@@ -53,5 +53,29 @@ describe('settings key filter', () => {
       { text: '.', mark: false },
       { text: 'lr', mark: true },
     ]);
+  });
+});
+
+describe('hasFilterSyntax', () => {
+  it('tells keyFilter text (/regex/, !exclude) from a plain or glob pattern', () => {
+    expect(hasFilterSyntax('/\\.pth$/')).toBe(true);
+    expect(hasFilterSyntax('!.yaml')).toBe(true);
+    expect(hasFilterSyntax('ckpt /best.*/')).toBe(true);
+    expect(hasFilterSyntax('/a b*/')).toBe(true);
+    expect(hasFilterSyntax('checkpoints/*/best_*.pth')).toBe(false);
+    expect(hasFilterSyntax('/checkpoints/*.pth')).toBe(false);
+    expect(hasFilterSyntax('config')).toBe(false);
+  });
+});
+
+describe('the Columns and Files filters', () => {
+  // RunTable's column filter and FilesView's file and tensor filters go through keyFilter
+  const cols = ['config.optim.lr', 'config.seed', 'metric:val/loss', 'field:verdict'];
+  const show = (text: string) => cols.filter((c) => keyFilter(text).test(c));
+  it('take words, /regex/ and !exclude like every other filter', () => {
+    expect(show('OPTIM')).toEqual(['config.optim.lr']);
+    expect(show('config !seed')).toEqual(['config.optim.lr']);
+    expect(show('/^(metric|field):/')).toEqual(['metric:val/loss', 'field:verdict']);
+    expect(show('  ')).toEqual(cols);
   });
 });

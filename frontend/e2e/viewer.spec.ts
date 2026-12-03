@@ -840,7 +840,7 @@ test('notes and properties saved by someone else meanwhile are not overwritten s
   await page.getByRole('button', { name: 'Save 1 change' }).click();
   await dlg.getByRole('button', { name: 'Mine', exact: true }).click();
   await dlg.getByRole('button', { name: 'Continue' }).click();
-  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
   expect((await saved()).fields.gpu_hours).toBe(4);
 });
 
@@ -3049,7 +3049,7 @@ test('shortlist adds every scalar a filter matches, and keeps the chosen steps f
   page,
 }) => {
   await page.goto('/#/select?project=vit-ablations');
-  await page.getByRole('button', { name: 'Choose a scalar' }).click();
+  await page.getByRole('button', { name: 'Add a scalar' }).click();
   await page.getByLabel('Filter the scalar list').fill('val/');
   const all = page.getByRole('button', { name: /^Add all \d+ matching$/ });
   const n = Number((await all.textContent())!.match(/\d+/)![0]);

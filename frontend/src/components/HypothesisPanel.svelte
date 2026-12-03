@@ -166,8 +166,8 @@
   async function remove(h: Hypothesis) {
     const n = h.runs.length;
     const ok = await confirmAction(
-      'Delete hypothesis',
-      `Delete “${h.title}”? Its ${n} run${n === 1 ? '' : 's'} stay on disk and go back to the unfiled list.`,
+      `Delete the hypothesis "${h.title}"?`,
+      `Its ${n} run${n === 1 ? '' : 's'} stay on disk and go back to the unfiled list.`,
       { confirm: 'Delete', danger: true },
     );
     if (ok) ondelete(h);
@@ -198,8 +198,9 @@
       : [],
   );
   // chosen ones first, in their order, then the rest of the project's metrics
+  const metricFilter = $derived(keyFilter(metricFind));
   const chooserList = $derived(
-    [...chosen, ...metrics.filter((m) => !chosen.includes(m))].filter((m) => keyFilter(metricFind).test(m)),
+    [...chosen, ...metrics.filter((m) => !chosen.includes(m))].filter((m) => metricFilter.test(m)),
   );
   // drag a row (in the list or among the chosen ones in the chooser) to reorder; the drop goes
   // above or below the row under the pointer, by which half it is over
@@ -401,8 +402,9 @@
               <input
                 class="input sm"
                 bind:value={metricFind}
-                placeholder="Filter scalars"
+                placeholder="Filter scalars (/regex/, !exclude)"
                 aria-label="Filter scalars"
+                onkeydown={(e) => e.key === 'Escape' && metricFind && (e.stopPropagation(), (metricFind = ''))}
               />
               <div class="opts">
                 {#each chooserList as m (m)}

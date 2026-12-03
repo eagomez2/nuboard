@@ -15,6 +15,7 @@
 
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import { saveFile } from '../lib/download';
 
   // The Download button of a media card: a small menu of the formats an item can be saved as, one
   // row per format, even when there is only one (so every download looks and works the same).
@@ -35,20 +36,14 @@
 
   async function save(o: DownloadOption) {
     error = '';
-    let url = o.href ?? '';
+    let data: Blob | string = o.href ?? '';
     try {
-      if (o.make) url = URL.createObjectURL(await o.make());
+      if (o.make) data = await o.make();
     } catch (e) {
       error = `Could not make the ${o.label} file: ${e instanceof Error ? e.message : e}`;
       return;
     }
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = o.filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    if (o.make) setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveFile(data, o.filename);
     open = false;
   }
 </script>

@@ -260,9 +260,6 @@
     color: var(--accent);
     font-weight: 600;
   }
-  .faint {
-    color: var(--faint);
-  }
   .all {
     align-self: flex-start;
   }

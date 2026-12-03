@@ -8,8 +8,9 @@
   import { isTerminalText, stripAnsi } from '../lib/ansi';
   import { api, type RunDetail, type RunFile, type RunTree, type TensorEntry, type TensorInfo } from '../lib/api';
   import { sideBySide } from '../lib/diff';
-  import { fmtBytes, fmtDate, fmtNum } from '../lib/format';
+  import { fmtBytes, fmtCount, fmtDate } from '../lib/format';
   import { isPattern, patternRegex, pinMatches } from '../lib/pattern';
+  import { hasFilterSyntax, keyFilter } from '../lib/keyfilter';
   import { EVERYTHING, onLive } from '../lib/live';
   import { pins } from '../lib/pins.svelte';
   import { router } from '../lib/router.svelte';
@@ -71,14 +72,12 @@
     });
     return map;
   });
-  const shownPaths = $derived(
+  // every path, sorted once per file list (not per keystroke in the filter)
+  const sortedPaths = $derived(
     [...byPath.keys()]
-      .filter((p) => showInternal || !byPath.get(p)!.some((f) => f?.internal))
-      .filter((p) => !find || (findRe ? findRe.test(p) : p.toLowerCase().includes(find.toLowerCase())))
-      .sort((a, b) => {
+      .map((p) => ({ p, parts: p.split('/') }))
+      .sort(({ parts: pa }, { parts: pb }) => {
         // folders before files at each level, then by name
-        const pa = a.split('/');
-        const pb = b.split('/');
         for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
           if (pa[i] === pb[i]) continue;
           const da = i < pa.length - 1;
@@ -87,10 +86,20 @@
           return pa[i].localeCompare(pb[i]);
         }
         return pa.length - pb.length;
-      }),
+      })
+      .map(({ p }) => p),
   );
-  // A filter with `*` or `?` is a pattern over whole paths, and can be pinned
-  const findRe = $derived(isPattern(find.trim()) ? patternRegex(find.trim().replace(/^\/+/, '')) : null);
+  const shownPaths = $derived(
+    sortedPaths
+      .filter((p) => showInternal || !byPath.get(p)!.some((f) => f?.internal))
+      .filter((p) => (findRe ? findRe.test(p) : findFilter.test(p))),
+  );
+  // A filter with `*` or `?` is a pattern over whole paths, and can be pinned; other text
+  // filters as everywhere (words, `/regex/`, `!exclude`)
+  const findRe = $derived(
+    isPattern(find.trim()) && !hasFilterSyntax(find) ? patternRegex(find.trim().replace(/^\/+/, '')) : null,
+  );
+  const findFilter = $derived(keyFilter(find));
   const internalCount = $derived([...byPath.values()].filter((fs) => fs.some((f) => f?.internal)).length);
 
   type Row =
@@ -357,6 +366,7 @@
           ? e.type
           : `${e.value}${e.type === 'str' || e.type === 'int' || e.type === 'float' ? '' : ` (${e.type})`}`;
   let tensorFind = $state('');
+  const tensorFilter = $derived(keyFilter(tensorFind));
   let tensorOpen = $state(new Set<string>());
   let tensorLimit = $state(500);
   $effect(() => {
@@ -378,13 +388,13 @@
   const tensorRows = $derived.by(() => {
     const info = !multi ? infos[0] : null;
     if (!info) return [];
-    const q = tensorFind.toLowerCase();
+    const q = keyFilter(tensorFind);
     const nodes = new Map<string, TNode>();
     const order: TNode[] = [];
     for (const e of info.entries) {
       const parts = e.path.flatMap((p) => p.split('.')).filter((p) => p !== '');
       if (!parts.length) parts.push('(root)');
-      if (q && !parts.join('.').toLowerCase().includes(q)) continue;
+      if (!q.test(parts.join('.'))) continue;
       const params = e.kind === 'tensor' ? e.shape.reduce((a, b) => a * b, 1) : 0;
       const bytes = e.kind === 'tensor' ? (e.bytes ?? 0) : 0;
       for (let i = 0; i < parts.length; i++) {
@@ -436,18 +446,9 @@
         return { k, l, r, status };
       })
       .filter((row) => !onlyChanges || row.status !== 'same')
-      .filter((row) => !tensorFind || row.k.toLowerCase().includes(tensorFind.toLowerCase()));
+      .filter((row) => tensorFilter.test(row.k));
   });
   const tensorChanges = $derived(tensorDiff.filter((r) => r.status !== 'same').length);
-
-  const fmtCount = (n: number) =>
-    n >= 1e9
-      ? `${fmtNum(n / 1e9, 3)}B`
-      : n >= 1e6
-        ? `${fmtNum(n / 1e6, 3)}M`
-        : n >= 1e3
-          ? `${fmtNum(n / 1e3, 3)}K`
-          : String(n);
 
   /** A path without the folders every match shares. */
   function shortName(path: string, all: RunFile[]): string {
@@ -501,9 +502,10 @@
         {/each}
         <input
           class="input sm mono find"
-          placeholder="Filter files, or a pattern such as checkpoints/*/best_*.pth"
+          placeholder="Filter files (/regex/, !exclude), or a pattern such as checkpoints/*/best_*.pth"
           aria-label="Filter files"
           bind:value={find}
+          onkeydown={(e) => e.key === 'Escape' && (find = '')}
         />
         {#if findRe && shownPaths.length}
           <button
@@ -791,9 +793,10 @@
           {/each}
           <input
             class="input sm mono tfind"
-            placeholder="Filter keys"
+            placeholder="Filter keys (/regex/, !exclude)"
             aria-label="Filter keys"
             bind:value={tensorFind}
+            onkeydown={(e) => e.key === 'Escape' && (tensorFind = '')}
           />
           {#if multi}<span class="faint small">{tensorChanges} key{tensorChanges === 1 ? '' : 's'} differ</span>{/if}
         </div>
@@ -921,9 +924,6 @@
   }
   .small {
     font-size: 12.5px;
-  }
-  .faint {
-    color: var(--faint);
   }
   .pad {
     padding: 10px 12px;

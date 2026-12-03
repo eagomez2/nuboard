@@ -462,11 +462,6 @@
   .name {
     min-width: 0;
   }
-  .trunc {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .keep {
     font-size: 12px;
   }

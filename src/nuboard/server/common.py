@@ -58,6 +58,17 @@ async def json_body(request: Request) -> dict[str, Any]:
     return body
 
 
+def run_keys(request: Request) -> list[str]:
+    """Return the run keys of the comma-separated `runs` query parameter."""
+    return [k for k in request.query_params.get("runs", "").split(",") if k]
+
+
+def in_project(record: dict[str, Any], project: str) -> bool:
+    """Return whether a run record is in `project` or a subproject of it."""
+    name = record["project"]
+    return name == project or name.startswith(project + "/")
+
+
 def query_int(request: Request, name: str, default: int) -> int:
     """Return an integer query parameter; anything else is a 400.
 

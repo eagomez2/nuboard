@@ -342,7 +342,7 @@
   </div>
 
   {#if !runs.length}
-    <div class="empty">No runs to show. Adjust the query or pick a project.</div>
+    <div class="empty-state">No runs to show. Adjust the query or pick a project.</div>
   {:else}
     <div class="wrap" bind:clientWidth={width}>
       <svg
@@ -486,9 +486,6 @@
     flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
   }
-  .grow {
-    flex: 1;
-  }
   .seg .nav {
     font-size: 16px;
     line-height: 1;
@@ -498,9 +495,6 @@
   }
   .muted {
     color: var(--muted);
-  }
-  .faint {
-    color: var(--faint);
   }
   .wrap {
     width: 100%;
@@ -581,11 +575,6 @@
     font-size: 12.5px;
     margin: 0;
     padding: 10px 14px 14px;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
   }
   .tip {
     position: fixed;

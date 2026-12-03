@@ -1,5 +1,6 @@
 <script lang="ts">
   import { prArea, prPoint, prSvg, type PRData } from '../lib/pr';
+  import { fmtTally } from '../lib/format';
 
   // Precision-recall curves (`add_pr_curve`); hovering shows the nearest threshold's counts.
   let {
@@ -56,7 +57,6 @@
     const [x, y] = prPoint(d, i, width, height);
     return { s, i, d, x, y };
   });
-  const fmt = (v: number) => (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1));
 </script>
 
 <div class="pr" bind:clientWidth={width} style="height:{height}px">
@@ -71,7 +71,7 @@
       <span class="mono">Threshold {tip.d.thresholds[tip.i].toFixed(3)}</span>
       <span class="mono">Precision {tip.d.precision[tip.i].toFixed(3)} · recall {tip.d.recall[tip.i].toFixed(3)}</span>
       <span class="mono faint"
-        >TP {fmt(tip.d.tp[tip.i])} · FP {fmt(tip.d.fp[tip.i])} · TN {fmt(tip.d.tn[tip.i])} · FN {fmt(
+        >TP {fmtTally(tip.d.tp[tip.i])} · FP {fmtTally(tip.d.fp[tip.i])} · TN {fmtTally(tip.d.tn[tip.i])} · FN {fmtTally(
           tip.d.fn[tip.i],
         )}</span
       >
@@ -146,8 +146,5 @@
     border-radius: 2px;
     vertical-align: middle;
     margin-right: 4px;
-  }
-  .faint {
-    color: var(--faint);
   }
 </style>

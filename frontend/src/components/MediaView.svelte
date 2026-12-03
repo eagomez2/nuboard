@@ -239,9 +239,6 @@
     text-align: center;
     font-size: 13px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .cap {
     font-size: 12px;
     overflow: hidden;

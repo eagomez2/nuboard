@@ -58,6 +58,29 @@ export function fmtCount(n: number | null | undefined): string {
   return `${+(n / 1e9).toPrecision(3)}B`;
 }
 
+/** A bin or tally count: whole numbers as they are (`1,204`), smoothed ones with one decimal. */
+export function fmtTally(v: number): string {
+  return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
+}
+
+/**
+ * A chart's x value of kind `kind` (`step`, `time`, `relative`, `active` or `metric:<name>`),
+ * as a name and a value: `Step` and `1,200`, a metric's name and its value, or no name for
+ * times and durations. `clockOnly` writes a wall time without its date.
+ */
+export function fmtXParts(kind: string, v: number, kit: ZoneKit, clockOnly = false): { name: string; value: string } {
+  if (kind === 'time') return { name: '', value: fmtTimeIn(kit, v, clockOnly) };
+  if (kind === 'relative' || kind === 'active') return { name: '', value: fmtDuration(v) };
+  if (kind.startsWith('metric:')) return { name: kind.slice(7), value: fmtNum(v) };
+  return { name: 'Step', value: Math.round(v).toLocaleString() };
+}
+
+/** A chart's x value as one string: `Step 1,200`, `tokens 1.2M`, a time or a duration. */
+export function fmtXValue(kind: string, v: number, kit: ZoneKit): string {
+  const { name, value } = fmtXParts(kind, v, kit);
+  return name ? `${name} ${value}` : value;
+}
+
 export function fmtAgo(t: number | null | undefined, now = Date.now() / 1000, run?: RunZoneInfo | null): string {
   if (!t) return '—';
   const d = now - t;

@@ -730,9 +730,6 @@
     flex-direction: column;
     gap: 4px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12px;
   }

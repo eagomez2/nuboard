@@ -23,7 +23,7 @@ from ...selection import (
     read_picks,
     save_pick,
 )
-from ..common import JSON, json_body
+from ..common import JSON, json_body, run_keys
 from ..context import Context
 
 MAX_METRICS = 12
@@ -294,7 +294,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         `run` (index into `runs`), `step`, and `values` (one list per scalar).
         """
         qp = request.query_params
-        keys = [k for k in qp.get("runs", "").split(",") if k]
+        keys = run_keys(request)
         metrics = [m for m in qp.getlist("m") if m]
         dirs = qp.getlist("d")
         keep = [k for k in qp.get("keep", "").split(",") if k]

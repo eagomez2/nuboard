@@ -8,6 +8,7 @@
   import { chartZone } from '../lib/chartzone';
   import { timeZone } from '../lib/timezone.svelte';
   import { ema, robustRange } from '../lib/smooth';
+  import { nearestIndex } from '../lib/steps';
 
   export interface CursorValue {
     series: number;
@@ -528,18 +529,7 @@
    * Index of the x closest to `x` in the chart's sorted x values: closest on screen, so on a
    * log axis the distance is measured in log10(x) (there 10 is nearer 1 than 100 is).
    */
-  function nearest(xs: ArrayLike<number>, x: number): number {
-    let lo = 0;
-    let hi = xs.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (xs[mid] < x) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === 0) return lo;
-    const [a, b, v] = logX ? [toX(xs[lo - 1]), toX(xs[lo]), toX(x)] : [xs[lo - 1], xs[lo], x];
-    return Math.abs(a - v) <= Math.abs(b - v) ? lo - 1 : lo;
-  }
+  const nearest = (xs: ArrayLike<number>, x: number) => Math.max(0, nearestIndex(xs, x, logX ? toX : undefined));
 
   /** The data index under the cursor. uPlot picks the nearest x linearly, which is off on a log axis. */
   function cursorIdx(u: uPlot): number | null | undefined {

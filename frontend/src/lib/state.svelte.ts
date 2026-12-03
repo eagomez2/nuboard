@@ -91,8 +91,11 @@ class AppState {
     this.pending = null;
   }
 
+  /** The listed runs by key, rebuilt when the run list changes. */
+  private byKey = $derived(new Map((this.runs?.runs ?? []).map((r) => [r.key, r])));
+
   runByKey(key: string): RunBrief | undefined {
-    return this.runs?.runs.find((r) => r.key === key);
+    return this.byKey.get(key);
   }
 
   /** Runs in view: selected ones if any (from the URL), else the query result. */

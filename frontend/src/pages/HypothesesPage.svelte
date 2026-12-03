@@ -300,8 +300,8 @@
     if (!target) return;
     const n = target.count;
     const ok = await confirmAction(
-      'Delete board',
-      `Delete the board “${boardLabel(target)}” and its ${n} hypothes${n === 1 ? 'is' : 'es'}? Runs and reports are not touched.`,
+      `Delete the board "${boardLabel(target)}"?`,
+      `Its ${n} hypothes${n === 1 ? 'is goes' : 'es go'} with it. Runs and reports are not touched.`,
       { confirm: 'Delete', danger: true },
     );
     if (!ok) return;
@@ -581,7 +581,7 @@
             onclick={() => (starredOnly = !starredOnly)}
           ></button>Starred only</label
         >
-        <span class="tg">Number</span>
+        <span class="label">Scalar</span>
         <ScalarStat
           {metrics}
           metric={data.board.card?.metric ?? ''}

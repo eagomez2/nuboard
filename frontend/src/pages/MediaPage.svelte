@@ -26,6 +26,8 @@
     type MediaKind,
   } from '../lib/media';
   import { waveformKit } from '../lib/waveform';
+  import { saveFile } from '../lib/download';
+  import { shownIndex } from '../lib/steps';
   import { prefs, router } from '../lib/router.svelte';
   import { app } from '../lib/state.svelte';
   import { NAME } from '../lib/brand';
@@ -364,12 +366,15 @@
   });
   // The item a card shows for the page-wide step (its own slider aside), as MediaCard picks it
   function shownItem(list: MediaItem[], target: number | null, nearest: boolean): MediaItem | null {
-    if (!list.length) return null;
-    if (target === null) return list[list.length - 1];
-    if (nearest) return list.reduce((a, b) => (Math.abs(b.step - target) < Math.abs(a.step - target) ? b : a));
-    let found = list[0];
-    for (const it of list) if (it.step <= target) found = it;
-    return found;
+    return (
+      list[
+        shownIndex(
+          list.map((it) => it.step),
+          target,
+          nearest,
+        )
+      ] ?? null
+    );
   }
   // PR curves or distributions of every run under one key, overlaid on one chart above the cards
   function prOverlay(cards: { run: RunBrief; items: MediaItem[] }[]) {
@@ -462,10 +467,7 @@
   async function downloadOverlay(e: MouseEvent, key: string) {
     const png = await overlayPng(e.currentTarget as HTMLElement, key);
     if (!png) return;
-    const a = document.createElement('a');
-    a.href = png;
-    a.download = `${key.replaceAll('/', '_')}-all-runs.png`;
-    a.click();
+    saveFile(png, `${key.replaceAll('/', '_')}-all-runs.png`);
   }
   async function reportOverlay(e: MouseEvent, key: string, curves: { ref: string }[]) {
     const project = router.get('project') ?? runs[0]?.project;
@@ -606,11 +608,10 @@
         zipping = { done: zipping!.done + 1, total, bytes };
       }
       const zip = waveformKit().zipStored(files);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
-      a.download = `${list[0]?.run.project ?? router.get('project') ?? NAME}-media-${total}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      saveFile(
+        new Blob([zip], { type: 'application/zip' }),
+        `${list[0]?.run.project ?? router.get('project') ?? NAME}-media-${total}.zip`,
+      );
     } catch (e) {
       if (tooBig) zipError = `The files pass ${mb(ZIP_MAX)}: select fewer and download them in parts.`;
       else if (!abort.signal.aborted) zipError = `Could not download: ${e instanceof Error ? e.message : e}`;
@@ -643,9 +644,9 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && ((zoom = null), (zoomAll = null))} />
 
 {#if !runs.length}
-  <div class="card empty">No runs selected. Pick runs on the Runs page and press “Media”.</div>
+  <div class="card empty-state">No runs match the query. Pick a project or loosen the query.</div>
 {:else if loaded && !available.length}
-  <div class="card empty">
+  <div class="card empty-state">
     These runs logged no images, audio, figures, HTML or text. Use <code>run.add_image</code>,
     <code>add_audio</code>, <code>add_figure</code>, <code>add_html</code>
     or <code>add_text</code>.
@@ -719,6 +720,7 @@
         aria-label="Filter keys"
         value={find}
         oninput={(e) => router.set({ mfind: e.currentTarget.value })}
+        onkeydown={(e) => e.key === 'Escape' && router.set({ mfind: null })}
       />
       {#if find}<span class="faint small">{byKey.size} of {keyTotal}</span>{/if}
       <div class="seg" role="group" aria-label="Arrange by">
@@ -815,7 +817,7 @@
     {#if showsAudio}
       <div class="row">
         <span class="label">Audio</span>
-        <div class="seg">
+        <div class="seg" role="group" aria-label="Audio player">
           <button aria-pressed={player === 'wave'} onclick={() => setPlayer('wave')}>Waveform</button>
           <button aria-pressed={player === 'simple'} onclick={() => setPlayer('simple')}>Simple</button>
         </div>
@@ -1153,7 +1155,7 @@
     {#if zipping}
       <span class="zipnote">Downloading {zipping.done} of {zipping.total} · {mb(zipping.bytes)}</span>
       <div
-        class="zipbar"
+        class="busybar"
         role="progressbar"
         aria-label="Download progress"
         aria-valuemin={0}
@@ -1249,17 +1251,6 @@
 {/if}
 
 <style>
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
-  }
-  .empty code {
-    font-family: var(--mono);
-  }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12px;
   }
@@ -1382,25 +1373,6 @@
   }
   .spacer {
     flex: 1;
-  }
-  .selbar .hint {
-    color: var(--muted);
-  }
-  .selbar .err {
-    color: var(--err);
-  }
-  .zipbar {
-    width: 180px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--panel-2);
-    overflow: hidden;
-  }
-  .zipbar > span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .zipnote {
     font-variant-numeric: tabular-nums;

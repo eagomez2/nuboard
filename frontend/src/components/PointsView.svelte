@@ -115,9 +115,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .faint {
-    color: var(--faint);
-  }
   .error {
     margin: 0;
     font-size: 12px;
