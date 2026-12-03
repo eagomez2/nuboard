@@ -304,8 +304,15 @@
         .filter(([k, n]) => k && Number.isFinite(n)),
     ),
   );
-  // runs given more than one picked step: one card each, at the last one
-  const pickedTwice = $derived(router.list('mat').length - pickedAt.size);
+  // runs given more than one picked step: one card each, at the last one listed (the newest pick)
+  const pickedTwice = $derived.by(() => {
+    const seen = new Map<string, number>();
+    for (const id of router.list('mat')) {
+      const k = id.slice(0, id.lastIndexOf('@'));
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+    return [...seen.values()].filter((n) => n > 1).length;
+  });
   const allSteps = $derived(
     [...new Set([...byKey.values()].flatMap((v) => [...v.runs.values()].flatMap((l) => l.map((i) => i.step))))].sort(
       (a, b) => a - b,
@@ -350,6 +357,9 @@
       )
       .then((res) => {
         if (asked === bestAsked) best = res.best;
+      })
+      .catch(() => {
+        if (asked === bestAsked) best = {};
       });
   });
   // The item a card shows for the page-wide step (its own slider aside), as MediaCard picks it
@@ -771,7 +781,7 @@
           >each run shows the item logged closest to its picked step{#if pickedTwice}; {pickedTwice} run{pickedTwice ===
             1
               ? ' has'
-              : 's have'} more than one pick, and show{pickedTwice === 1 ? 's' : ''} the last one opened{/if}</span
+              : 's have'} more than one pick, and show{pickedTwice === 1 ? 's' : ''} the newest{/if}</span
         >
       {/if}
       <span class="spacer"></span>

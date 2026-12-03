@@ -922,7 +922,7 @@ test('the server refuses a value outside a property', async ({ request }) => {
 
 test('all scalars can be filtered with a regex, and run tags are pills', async ({ page }) => {
   await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc');
-  await page.getByRole('textbox', { name: 'Filter scalars' }).fill('val/');
+  await page.getByRole('textbox', { name: 'Filter scalars' }).fill('^val/');
   await expect(page).toHaveURL(/cfind=%5Eval%2F/);
   await expect(page.locator('.sect-head .label')).toHaveText(['val']);
   await expect(page.getByRole('switch', { name: 'Ignore outliers' })).toBeVisible();

@@ -98,7 +98,10 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 {
                     "artifact": o["artifact"],
                     "version": o.get("version"),
-                    "project": o.get("project") or record["project"],
+                    # named as the Artifacts page names it: from the
+                    # viewer's root, whatever root the run logged to
+                    "project": (ctx.name_of(pdir) if pdir != home else None)
+                    or record["project"],
                     "type": (manifest or {}).get("type"),
                     "step": step,
                     "exact": exact,
@@ -328,9 +331,17 @@ def routes(ctx: Context) -> list[BaseRoute]:
             pdir = project_dir(p["name"])
 
             for pick in read_picks(pdir) if pdir is not None else []:
+                ckpt = pick.get("checkpoint")
+
+                # the project of a checkpoint kept elsewhere, by its name here
+                if isinstance(ckpt, dict) and ckpt.get("project_path"):
+                    there = Path(os.path.normpath(pdir / ckpt["project_path"]))
+                    ckpt = {**ckpt, "project": ctx.name_of(there)}
+
                 out.append(
                     {
                         **pick,
+                        "checkpoint": ckpt,
                         "project": p["name"],
                         "key": keys.get((p["name"], pick["run"])),
                     }
@@ -348,9 +359,6 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         body = await json_body(request)
 
-        if not isinstance(body, dict):
-            return JSON({"error": "expected a JSON object"}, status_code=400)
-
         pdir = project_dir(str(body.get("project") or ""))
 
         if pdir is None:
@@ -358,7 +366,29 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         try:
             if isinstance(body.get("pick"), dict):
-                return JSON({"pick": save_pick(pdir, body["pick"])})
+                pick = dict(body["pick"])
+                ckpt = pick.get("checkpoint")
+
+                # a checkpoint in another project is kept by its path from
+                # this one
+                if isinstance(ckpt, dict):
+                    ckpt = {k: v for k, v in ckpt.items() if k != "project"}
+                    there = body["pick"]["checkpoint"].get("project")
+                    tdir = (
+                        ctx.artifact_project(there)
+                        if isinstance(there, str) and there
+                        else None
+                    )
+
+                    if tdir is not None and tdir.resolve() != pdir.resolve():
+                        ckpt["project_path"] = Path(
+                            os.path.relpath(tdir.resolve(), pdir.resolve())
+                        ).as_posix()
+
+                    pick["checkpoint"] = ckpt
+
+                saved = save_pick(pdir, pick)
+                return JSON({"pick": saved})
 
             if isinstance(body.get("delete"), str):
                 return JSON(

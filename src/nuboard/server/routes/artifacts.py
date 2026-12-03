@@ -70,7 +70,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         if request.method == "POST":
             body = await json_body(request)
-            action = body.get("action") if isinstance(body, dict) else None
+            action = body.get("action")
 
             if action not in ("start", "resume", "stop"):
                 return JSON(
@@ -370,12 +370,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             )
             return JSON({"error": hint}, status_code=403)
 
-        body = await json_body(request)
-        return (
-            body
-            if isinstance(body, dict)
-            else JSON({"error": "expected an object"}, 400)
-        )
+        return await json_body(request)
 
     async def artifact_check(request: Request) -> Response:
         """Check a path for a new artifact version (JSON body: `path`).

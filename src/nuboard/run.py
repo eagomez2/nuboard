@@ -634,6 +634,7 @@ class Run:
         # scalars logged again after a resume, summarized over every session
         # at the end
         self._settled: dict[str, dict[str, Any]] = {}
+        self._resumed = False
 
         if self.dist.is_main and self.job is None:
             self._write_initial_meta(
@@ -807,6 +808,7 @@ class Run:
         self._prior_summary = (
             dict(meta.get("summary") or {}) if resumed else {}
         )
+        self._resumed = resumed
         meta["status"] = "running"
         meta["started"] = self.started
         meta["ended"] = None
@@ -1064,12 +1066,14 @@ class Run:
         run's min, max, count and last value.
         """
 
-        if self._writer is None or not self._prior_summary:
+        if self._writer is None or not self._resumed:
             return
 
-        again = [m for m in self._writer.summary() if m in self._prior_summary]
+        # every scalar this session wrote: an earlier session may have logged
+        # it too, even when its summary was not saved (killed before that)
+        mine = self._writer.summary()
 
-        if not again:
+        if not mine:
             return
 
         import numpy as np
@@ -1082,10 +1086,11 @@ class Run:
         except (OSError, ValueError):
             return
 
-        for name in again:
+        for name, own in mine.items():
             steps, _, values = reader.scalars(name, copy=False)
 
-            if not len(steps):
+            # only what earlier sessions add to
+            if len(steps) <= own["count"]:
                 continue
 
             finite = values[np.isfinite(values)]

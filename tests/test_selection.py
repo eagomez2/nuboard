@@ -421,26 +421,34 @@ def test_a_bad_json_body_is_a_400_not_a_crash(client):
     assert plain.status_code == 415
 
 
-def test_a_picks_checkpoint_keeps_its_project(tmp_path):
-    saved = save_pick(
-        tmp_path,
-        {
-            "run": "r",
-            "step": 3,
-            "checkpoint": {
-                "artifact": "model",
-                "version": 2,
-                "project": "zoo",
-            },
-        },
-    )
-    plain = save_pick(
-        tmp_path, {"run": "r", "step": 4, "checkpoint": {"artifact": "m"}}
-    )
+def test_a_picks_checkpoint_in_another_project_is_kept_by_its_path(client):
+    with nb.init("zoo", run_name="maker", capture_env=False) as run:
+        run.add_scalar("x", 1.0, step=0)
 
+    run = client.get("/api/runs").json()["runs"][0]
+    sent = {
+        "run": run["id"],
+        "step": 2000,
+        "checkpoint": {"artifact": "model", "version": 2, "project": "zoo"},
+    }
+    saved = client.post(
+        "/api/picks", json={"project": "vit", "pick": sent}
+    ).json()["pick"]
+    listed = client.get("/api/picks", params={"project": "vit"}).json()[
+        "picks"
+    ]
+
+    # saved relative to the pick's project, named again when read
     assert saved["checkpoint"] == {
         "artifact": "model",
         "version": 2,
-        "project": "zoo",
+        "project_path": "../zoo",
     }
-    assert plain["checkpoint"] == {"artifact": "m", "version": None}
+    assert listed[0]["checkpoint"]["project"] == "zoo"
+
+    # the pick's own project is not written
+    own = {**sent, "checkpoint": {"artifact": "m", "project": "vit"}}
+    saved = client.post(
+        "/api/picks", json={"project": "vit", "pick": own}
+    ).json()["pick"]
+    assert saved["checkpoint"] == {"artifact": "m", "version": None}

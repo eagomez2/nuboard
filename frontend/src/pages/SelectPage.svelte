@@ -587,7 +587,12 @@
     );
     if (got === null) return;
     await api
-      .savePick(p.project, { ...p, note: got[0], checkpoint: ckptFrom(options.length ? (got[1] ?? '') : cur) })
+      .savePick(p.project, {
+        ...p,
+        note: got[0],
+        // unchanged: as saved (a checkpoint elsewhere keeps its path)
+        checkpoint: !options.length || got[1] === cur ? p.checkpoint : ckptFrom(got[1] ?? ''),
+      })
       .catch((e) => notice('Not saved', e.message));
     await loadPicks();
   }
@@ -1404,8 +1409,14 @@
       {#each cols as i (compared[i].id)}
         {@const r = compared[i]}
         <div class="last">
-          <button class="btn" class:picked={pickedIds.has(r.id)} onclick={() => pickRow(r)}
-            ><Icon name="flag" size={14} /> {pickedIds.has(r.id) ? 'Edit pick' : 'Pick this step'}</button
+          <button
+            class="btn"
+            class:picked={pickedIds.has(r.id)}
+            onclick={() => {
+              // editing keeps the scalars and the artifact the pick was saved with
+              const p = shownPicks.find((x) => x.key === r.key && x.step === r.step);
+              void (p ? editNote(p) : pickRow(r));
+            }}><Icon name="flag" size={14} /> {pickedIds.has(r.id) ? 'Edit pick' : 'Pick this step'}</button
           >
         </div>
       {/each}
