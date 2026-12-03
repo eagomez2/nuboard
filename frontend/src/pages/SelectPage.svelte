@@ -10,7 +10,7 @@
   import { fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
   import { onLive } from '../lib/live';
   import { addSnapshotToReport } from '../lib/reports.svelte';
-  import { router } from '../lib/router.svelte';
+  import { prefs, router } from '../lib/router.svelte';
   import { bestIndex, better, edge2d, niceTicks, padded, rankByPlace, rankOf, rowId, type Dir } from '../lib/selection';
   import { svgToPng } from '../lib/snapshot';
   import { app } from '../lib/state.svelte';
@@ -46,6 +46,10 @@
   function addMetric(m: string) {
     if (!m || metrics.includes(m)) return;
     setMetrics([...metrics, m], [...ownDirs(), '']);
+  }
+  function addMetrics(list: string[]) {
+    const fresh = list.filter((m) => m && !metrics.includes(m));
+    if (fresh.length) setMetrics([...metrics, ...fresh], [...ownDirs(), ...fresh.map(() => '')]);
   }
   function removeMetric(m: string) {
     const i = metrics.indexOf(m);
@@ -144,6 +148,25 @@
     router.set({ rows: next.length ? next.join(',') : null });
   }
   const compared = $derived(chosen.map((id) => byId.get(id)).filter((r): r is Row => !!r));
+  // chosen steps the table cannot show now: their run is filtered out, or they lack a chosen scalar.
+  // They stay in the URL and come back when that changes.
+  const hiddenChosen = $derived(data ? chosen.filter((id) => !byId.has(id)) : []);
+  // The chosen steps are also kept per set of projects in this browser, so opening the Shortlist
+  // from a link without them (or a new tab) brings the last comparison back.
+  const COMPARE_KEY = 'nuboard-compare-rows:';
+  let restoredFor = '';
+  $effect(() => {
+    const key = projects.join('|');
+    if (!key || restoredFor === key) return;
+    restoredFor = key;
+    const saved = chosen.length ? [] : prefs.get<string[]>(COMPARE_KEY + key, []);
+    if (saved.length) router.set({ rows: saved.slice(-MAX_COMPARE).join(',') });
+  });
+  $effect(() => {
+    const key = projects.join('|');
+    const rows = chosen;
+    if (key && restoredFor === key) prefs.set(COMPARE_KEY + key, rows);
+  });
   // For each compared step, the scalars it is best (or worst) on among the steps compared, as the
   // bold values show; a scalar on which all of them are equal counts for none.
   function standing(worst: boolean): string[][] {
@@ -579,7 +602,7 @@
                 {#if !p.key}<span class="chip chip-warn sm">run not found</span>{/if}</td
               >
               <td class="mono">{p.step.toLocaleString()}</td>
-              <td class="l mono small"
+              <td class="l mono small kvs"
                 >{#each Object.entries(p.metrics) as [m, v] (m)}<span class="kv" title={m}
                     >{tailName(m, 30)} {p.directions[m] ? arrow(p.directions[m]) : ''} <b>{fmtNum(v)}</b></span
                   >{/each}</td
@@ -659,6 +682,7 @@
         value=""
         label={metrics.length ? 'Add a scalar' : 'Choose a scalar'}
         onpick={addMetric}
+        onpickall={addMetrics}
       />
       {#if !metrics.length && suggestions.length}
         <div class="suggest">
@@ -1027,6 +1051,15 @@
 {/if}
 
 {#if tab === 'compare'}
+  {#if hiddenChosen.length}
+    <div class="card hidden-note small">
+      {hiddenChosen.length} chosen step{hiddenChosen.length === 1 ? ' is' : 's are'} not shown: the run is filtered out, or
+      the step does not log every chosen scalar. {hiddenChosen.length === 1 ? 'It comes' : 'They come'} back when that changes.
+      <button class="btn btn-ghost sm" onclick={() => router.set({ rows: compared.map((r) => r.id).join(',') || null })}
+        >Forget {hiddenChosen.length === 1 ? 'it' : 'them'}</button
+      >
+    </div>
+  {/if}
   {#if !compared.length}
     <div class="card empty">
       Choose candidates to compare: tick their boxes, or click their dots on the plot.
@@ -1227,7 +1260,8 @@
       {/each}
 
       <div class="rh last"></div>
-      {#each compared as r (r.id)}
+      {#each cols as i (compared[i].id)}
+        {@const r = compared[i]}
         <div class="last">
           <button class="btn" class:picked={pickedIds.has(r.id)} onclick={() => pickRow(r)}
             ><Icon name="flag" size={14} /> {pickedIds.has(r.id) ? 'Edit pick' : 'Pick this step'}</button
@@ -1594,7 +1628,7 @@
     border-radius: 0;
   }
   .list {
-    overflow: hidden;
+    overflow-x: auto;
   }
   .scroll {
     overflow-x: auto;
@@ -1658,7 +1692,13 @@
     height: 28px;
     width: 30px;
   }
+  /* many scalars wrap inside their cell, so the row's buttons stay in view */
+  td.kvs {
+    white-space: normal;
+  }
   .kv {
+    display: inline-block;
+    white-space: nowrap;
     margin-right: 12px;
   }
   .flag {
@@ -1866,6 +1906,14 @@
   .cmp .grp .stick {
     position: sticky;
     left: 14px;
+  }
+  .hidden-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    margin-bottom: 10px;
+    color: var(--muted);
   }
   .resize {
     position: absolute;

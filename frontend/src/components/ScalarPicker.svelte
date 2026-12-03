@@ -21,6 +21,7 @@
     ariaLabel = 'Scalar',
     title,
     pressed,
+    onpickall,
   }: {
     metrics: string[];
     value: string;
@@ -35,6 +36,8 @@
     title?: string;
     /** Draw the button as a `.seg` choice that is on while this is true. */
     pressed?: boolean;
+    /** With it, a typed filter offers "Add all N matching", which passes every match at once. */
+    onpickall?: (ms: string[]) => void;
   } = $props();
 
   const LIMIT = 300;
@@ -63,6 +66,18 @@
     const hits = (f.empty ? all : all.filter((m) => f.test(m))).slice(0, LIMIT);
     return none !== undefined && f.empty ? ['', ...hits] : hits;
   });
+
+  // every scalar the typed filter matches (not only the first LIMIT shown), for "Add all"
+  const matches = $derived.by((): string[] => {
+    const f = keyFilter(find);
+    return f.empty ? [] : metrics.filter((m) => f.test(m));
+  });
+  function pickAll() {
+    const ms = matches;
+    open = false;
+    find = '';
+    onpickall?.(ms);
+  }
 
   function toggle() {
     open = !open;
@@ -158,6 +173,9 @@
         {/each}
       </div>
       {#if list.length >= LIMIT}<p class="faint small">Showing the first {LIMIT}; type to narrow.</p>{/if}
+      {#if onpickall && matches.length > 1}
+        <button class="btn btn-ghost sm all" onclick={pickAll}>Add all {matches.length} matching</button>
+      {/if}
     </div>
   {/if}
 </span>
@@ -244,6 +262,9 @@
   }
   .faint {
     color: var(--faint);
+  }
+  .all {
+    align-self: flex-start;
   }
   .small p,
   .pop p {
