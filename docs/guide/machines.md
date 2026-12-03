@@ -14,6 +14,18 @@ lacks. Projects are matched by their path, so `SRC/project_a` goes into
 `DEST/project_a`: give two roots, or two project folders. It never overwrites
 or deletes anything, and it does not need the network.
 
+## Bringing a few runs over
+
+When the other machine holds hundreds of runs and you only want to look at a few, copy just those with [`nuboard export`](../reference/cli.md#export). It picks runs by the same query as the viewer, or by id or name, and brings the artifact versions they used or produced and their projects' views, reports, picks and settings along, so the copy opens as it was:
+
+```console
+$ nuboard export gpu-box:experiments ~/inspect -q 'tags has "sweep" and status = finished' --dry-run
+$ nuboard export gpu-box:experiments ~/inspect -q 'tags has "sweep" and status = finished' --no-media
+$ nuboard up ~/inspect
+```
+
+The copy runs over ssh with rsync, so running the same command again only brings what changed, such as the new steps of a run still logging. Leave out media with `--no-media` and checkpoint files with `--no-artifacts` for a quick first look. To fold the runs into your own folder afterwards, `nuboard merge ~/inspect ~/experiments`.
+
 ## The plan comes first
 
 Before writing anything, `merge` shows every action and asks:

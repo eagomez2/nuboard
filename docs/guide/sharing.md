@@ -200,9 +200,4 @@ host name and then always asks for a token).
 
 ## Sharing without a server
 
-You do not always need a running viewer. A run is a folder, so you can copy
-the runs to your laptop (`rsync -a gpu-box:experiments/ ~/gpu-runs/`) and
-open them there, or merge them into your own folder with
-[`nuboard merge`](machines.md). A [report](reports.md#sharing) exported as HTML is a
-single file with its charts and figures, which opens offline in any browser
-and can be attached to an email.
+You do not always need a running viewer. A run is a folder, so you can copy the runs to your laptop (`rsync -a gpu-box:experiments/ ~/gpu-runs/`), or only the ones you need with their artifacts and views ([`nuboard export`](../reference/cli.md#export)), and open them there, or merge them into your own folder with [`nuboard merge`](machines.md). A [report](reports.md#sharing) exported as HTML is a single file with its charts and figures, which opens offline in any browser and can be attached to an email.
