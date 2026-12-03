@@ -79,9 +79,11 @@
   let result = $state<StepsResult | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
-  const query = $derived(JSON.stringify([runKeys, metrics, dirs]));
+  // rows the server must always send: the chosen ones it may otherwise leave out of its sample
+  let keepAsk = $state<string[]>(router.list('rows'));
+  const query = $derived(JSON.stringify([runKeys, metrics, dirs, keepAsk]));
   $effect(() => {
-    const [keys, ms, ds] = JSON.parse(query) as [string[], string[], Dir[]];
+    const [keys, ms, ds, keep] = JSON.parse(query) as [string[], string[], Dir[], string[]];
     void app.runs?.version; // again when runs change
     if (!keys.length || !ms.length) {
       result = null;
@@ -90,7 +92,7 @@
     const ctrl = new AbortController();
     loading = true;
     api
-      .steps(keys, ms, ds, ctrl.signal)
+      .steps(keys, ms, ds, ctrl.signal, keep)
       .then((r) => {
         result = r;
         error = null;
@@ -151,6 +153,12 @@
   // chosen steps the table cannot show now: their run is filtered out, or they lack a chosen scalar.
   // They stay in the URL and come back when that changes.
   const hiddenChosen = $derived(data ? chosen.filter((id) => !byId.has(id)) : []);
+  // ask once more for chosen rows the answer left out (a step off the shortlist may not be in
+  // the sample of other steps); one still missing then is truly not there
+  $effect(() => {
+    const miss = hiddenChosen.filter((id) => !keepAsk.includes(id));
+    if (miss.length) keepAsk = [...keepAsk, ...miss].slice(-50);
+  });
   // The chosen steps are also kept per set of projects in this browser, so opening the Shortlist
   // from a link without them (or a new tab) brings the last comparison back.
   const COMPARE_KEY = 'nuboard-compare-rows:';
