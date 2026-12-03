@@ -302,10 +302,22 @@
     router.set({ cstat: v });
   }
   const lower = $derived(cardStat === 'min');
+  // The last value of a series: a run's own last logged value (from its summary, whatever the
+  // zoom or the drawn points' averaging), or for a group the last of its drawn mean. A run whose
+  // last value is not finite has none.
+  function lastOf(s: NonNullable<typeof focusData>['series'][number]): number | null {
+    if (s.runs.length !== 1 || s.n) return s.nonfinite ? null : s.last;
+    const sum = app.runByKey(s.runs[0])?.summary?.[focus];
+    if (!sum) return s.nonfinite ? null : s.last;
+    return typeof sum.last === 'number' && Number.isFinite(sum.last) ? sum.last : null;
+  }
   const best = $derived.by(() => {
-    const finite = (focusData?.series ?? []).filter((s) => s.last !== null && !s.nonfinite);
-    if (!finite.length) return null;
-    return finite.reduce((a, b) => ((lower ? b.last! < a.last! : b.last! > a.last!) ? b : a));
+    const scored = (focusData?.series ?? []).flatMap((s) => {
+      const last = lastOf(s);
+      return last === null ? [] : [{ ...s, last }];
+    });
+    if (!scored.length) return null;
+    return scored.reduce((a, b) => ((lower ? b.last < a.last : b.last > a.last) ? b : a));
   });
   const running = $derived(runs.filter((r) => r.status === 'running'));
   const lastBeat = $derived(Math.max(0, ...running.map((r) => r.heartbeat ?? 0)));

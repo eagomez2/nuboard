@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Resumed runs and the Charts Best card use the whole history.** When a resumed run finishes, a scalar it logged again is summarized over every session as the charts draw it, so Sweeps ranks it by its real best. The Charts **Best (last value)** card compares each run's real last value, whatever the zoom, and leaves out only runs whose last value is not finite (#138).
 - **Comparing picks uses the scalars they share.** **Compare side by side** from Picks opens on the scalars every chosen pick was made with (at most 12), so none is hidden; Media says when two picks of one run were opened, as it shows one step per run (#134).
 - **Charts holds still while you work.** A live run's heartbeat no longer redraws the main chart and refetches its alerts and scalar list; new points still arrive, and Pause, zoom and pin are respected (#129).
 - **Faster Shortlist, fresher Media best step, clean errors.** The shortlist of two scalars is found by one sort instead of comparing every pair (about 1 s down to 10 ms on 30,000 steps). Media's **At scalar min/max** reads a live run's latest values. A request body that is not a JSON object gets a 400 instead of a server error (#127).
