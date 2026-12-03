@@ -77,3 +77,35 @@ export function edge2d(points: [number, number][], dx: Dir, dy: Dir): [number, n
   }
   return out.sort((a, b) => a[0] - b[0]);
 }
+
+export interface Ranking {
+  /** places[i][k]: 1 when row i is the best on scalar k among the rows, 2 next, and so on */
+  places: number[][];
+  /** the mean place of each row over the scalars */
+  score: number[];
+  /** 1 for the lowest mean place; rows with the same mean share it */
+  rank: number[];
+  /** the scalar each row places worst on, and that place */
+  worst: { k: number; place: number }[];
+}
+
+/**
+ * Ranks rows on several scalars of any unit and direction by their average place: on each
+ * scalar the rows are placed 1st, 2nd, ... (equal values share a place), then the places are
+ * averaged. Only the order on each scalar counts, never the size of the gaps.
+ */
+export function rankByPlace(rows: number[][], dirs: Dir[]): Ranking {
+  const places = rows.map((r) =>
+    r.map((v, k) =>
+      rankOf(
+        rows.map((o) => o[k]),
+        v,
+        dirs[k],
+      ),
+    ),
+  );
+  const score = places.map((p) => p.reduce((a, b) => a + b, 0) / Math.max(1, p.length));
+  const rank = score.map((s) => 1 + score.filter((o) => o < s - 1e-9).length);
+  const worst = places.map((p) => p.reduce((w, x, k) => (x > w.place ? { k, place: x } : w), { k: -1, place: 0 }));
+  return { places, score, rank, worst };
+}

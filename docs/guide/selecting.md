@@ -68,13 +68,33 @@ lists the runs left out and what they miss. Removing that scalar ranks them.
 
 ## Comparing and picking
 
-**Compare** puts the chosen steps side by side: the value of each scalar (in
-bold where it is the best of the steps compared), its rank among the candidates
-(such as "#2 of 15"), and a small curve of the whole run with the step
-marked, which shows whether the run was still improving or already drifting.
-**Summary** lists, for each step, the scalars it is the best and the worst
-on among the steps compared. Below are the config keys that differ and the
-artifacts the run logged at that step.
+**Compare** puts up to 12 chosen steps side by side: the value of each scalar
+(in bold where it is the best of the steps compared), a small curve of the
+whole run with the step marked, which shows whether the run was still
+improving or already drifting, and the step's place among the steps compared
+(such as "2nd of 6") with its difference from the best value, in the
+scalar's own units ("+0.013" for a WER, "−0.45" for an SI-SDR in dB).
+Hovering the place shows the step's rank among all the candidates instead
+(such as "#2 of 15").
+
+**Summary** ranks the steps compared. On each scalar they are placed 1st,
+2nd, and so on, following its arrow, and each step's places are averaged:
+the lowest average is **#1**, and steps with the same average share a place.
+Only the order counts, so scalars of any unit, range or direction weigh the
+same, and no threshold or noise estimate is involved. The size of a gap is
+not counted, which is why each value also shows its difference from the
+best: a 2nd place won by a hair looks the same as one far behind. Places are
+among the steps compared, so adding or removing a column can change the
+order of the others. **Worst place** shows the scalar each step does worst
+on, and **Best on** and **Worst on** list the scalars where it is the best
+and the worst. **Order by rank** puts the columns in the order of their
+rank; the choice is kept in the URL.
+
+With many steps the table scrolls sideways and the scalar names stay in
+view. Drag the edge of the names column to widen it (or use the arrow keys
+on it), and double-click the edge to fit the longest name; the width is
+remembered by the browser. Below the summary are the config keys that
+differ and the artifacts the run logged at that step.
 
 **Pick this step** asks why, and which artifact (such as a checkpoint) goes
 with it. The pick is

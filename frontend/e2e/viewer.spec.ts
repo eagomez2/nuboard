@@ -3015,3 +3015,32 @@ test('live run updates leave the query suggestions and the caret alone @live', a
   expect(await query.evaluate((el: HTMLInputElement) => el.selectionStart)).toBe('where status = r'.length - 2);
   await expect(query).toHaveValue('where status = r');
 });
+
+test('shortlist compare ranks the steps by average place, orders by rank and widens the names', async ({ page }) => {
+  await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
+  const boxes = page.getByRole('checkbox', { name: /^Compare / });
+  await expect(boxes.first()).toBeVisible();
+  for (let i = 0; i < 3; i++) await boxes.nth(i).check();
+  await page.getByRole('button', { name: 'Compare side by side' }).click();
+
+  const cmp = page.locator('.card.cmp');
+  // a place per value, a rank per column, and the summary rows that explain it
+  await expect(cmp.locator('.badge.rk')).toHaveCount(3);
+  await expect(cmp.locator('.badge.rk.first').first()).toBeVisible();
+  await expect(cmp.getByText(/^average place /)).toHaveCount(3);
+  await expect(cmp.getByText('Worst place')).toBeVisible();
+  await expect(cmp.locator('.gap', { hasText: '1st' }).first()).toBeVisible();
+
+  // ordered by rank, the first column is #1, and the order is kept in the URL
+  await cmp.getByRole('button', { name: 'Order by rank' }).click();
+  await expect(page).toHaveURL(/corder=rank/);
+  await expect(cmp.locator('.badge.rk').first()).toHaveText(/^#1/);
+
+  // the names column widens from its edge, by keyboard here
+  const resize = cmp.getByRole('button', { name: /Resize the names column/ });
+  const before = (await cmp.locator('.rh').first().boundingBox())!.width;
+  await resize.focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await cmp.locator('.rh').first().boundingBox())!.width).toBeGreaterThan(before + 30);
+});
