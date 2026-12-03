@@ -1299,12 +1299,15 @@ def test_a_run_killed_before_its_summary_is_summarized_over_both_on_resume(
         "for s in range(10):\n"
         "    run.add_scalar('loss', 0.1 if s == 5 else 1.0 + s, step=s)\n"
         "run.flush()\n"
-        "print(run.id)\n"
+        # flushed: os._exit skips it, and a pipe's stdout is buffered
+        "print(run.id, flush=True)\n"
         "os._exit(1)\n"  # killed: run.json never gets the summary
     )
-    run_id = subprocess.run(
+    killed = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True
-    ).stdout.strip()
+    )
+    run_id = killed.stdout.strip()
+    assert run_id, killed.stderr
     again = nb.init(
         "p",
         dir=tmp_path,
