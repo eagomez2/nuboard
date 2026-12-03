@@ -70,6 +70,9 @@ describe('defaultStat', () => {
       'ppl',
       'err',
       'val/error',
+      'val/top1err',
+      'top5err',
+      '1err',
     ])
       expect(defaultStat(m), m).toBe('min');
   });

@@ -12,7 +12,7 @@
   import Icon from '../components/Icon.svelte';
   import { seriesColor } from '../lib/colors';
   import { chartMetric, fmtAgo, fmtDuration, fmtTimeIn, fmtNum, fmtSeconds, fmtValue } from '../lib/format';
-  import { rememberedStat, rememberStat, type Extreme } from '../lib/stat';
+  import { defaultStat, rememberedStat, rememberStat, type Extreme } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
   import { reservedPrefixes, sectionOf } from '../lib/prefixes';
   import { EVERYTHING, onLive } from '../lib/live';
@@ -293,7 +293,9 @@
     const v = router.get('cstat') || rememberedStat('charts', focus);
     if (v === 'min' || v === 'max') return v;
     // the project's direction (or the guess from the name) when none was picked here
-    return focusTiming ? 'min' : (directionOf([...new Set(runs.map((r) => r.project))], focus).direction ?? 'min');
+    return focusTiming
+      ? 'min'
+      : (directionOf([...new Set(runs.map((r) => r.project))], focus).direction ?? defaultStat(focus));
   });
   function setCardStat(v: Extreme) {
     rememberStat('charts', focus, v);

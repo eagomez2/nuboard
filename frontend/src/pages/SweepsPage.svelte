@@ -7,7 +7,7 @@
   import { addSnapshotToReport } from '../lib/reports.svelte';
   import { svgToPng } from '../lib/snapshot';
   import { defaultMetric, fmtAxis, fmtNum, fmtValue } from '../lib/format';
-  import { rememberStat, statFor, type Stat } from '../lib/stat';
+  import { defaultStat, rememberStat, statFor, type Stat } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
   import ScalarStat from '../components/ScalarStat.svelte';
   import { prefs, router } from '../lib/router.svelte';
@@ -51,12 +51,12 @@
   // Min, Max or Last of each run's history (see lib/stat.ts), ranked by the scalar's direction
   // (lib/directions.svelte.ts): ↓ lower is better ranks the lowest values first, ↑ the highest. It is
   // saved in the project; when the runs shown are from projects that disagree, the view's own
-  // choice (`dir` in the URL) decides, and the highest rank first until one is picked.
+  // choice (`dir` in the URL) decides, and the guess from the name until one is picked.
   const shownProjects = $derived([...new Set(runs.map((r) => r.project))].sort());
   const direction = $derived(directionOf(shownProjects, metric, true, router.get('dir')));
-  const top = $derived(direction.direction ?? 'max');
+  const top = $derived(direction.direction ?? defaultStat(metric));
   const lower = $derived(top === 'min');
-  const stat = $derived(statFor('sweeps', metric, router.get('stat'), true, direction.direction ?? undefined));
+  const stat = $derived(statFor('sweeps', metric, router.get('stat'), true, top));
   // Max of a lower-is-better scalar (or Min of a higher-is-better one) ranks by each run's worst:
   // the smallest loss spike, the shallowest accuracy dip. Said so in the label.
   const worstCase = $derived(stat !== 'last' && stat !== top);
