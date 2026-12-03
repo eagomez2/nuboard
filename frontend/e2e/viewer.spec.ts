@@ -922,7 +922,7 @@ test('the server refuses a value outside a property', async ({ request }) => {
 
 test('all scalars can be filtered with a regex, and run tags are pills', async ({ page }) => {
   await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc');
-  await page.getByRole('textbox', { name: 'Filter scalars' }).fill('^val/');
+  await page.getByRole('textbox', { name: 'Filter scalars' }).fill('val/');
   await expect(page).toHaveURL(/cfind=%5Eval%2F/);
   await expect(page.locator('.sect-head .label')).toHaveText(['val']);
   await expect(page.getByRole('switch', { name: 'Ignore outliers' })).toBeVisible();
@@ -3043,4 +3043,35 @@ test('shortlist compare ranks the steps by average place, orders by rank and wid
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await cmp.locator('.rh').first().boundingBox())!.width).toBeGreaterThan(before + 30);
+});
+
+test('shortlist adds every scalar a filter matches, and keeps the chosen steps for the next visit', async ({
+  page,
+}) => {
+  await page.goto('/#/select?project=vit-ablations');
+  await page.getByRole('button', { name: 'Choose a scalar' }).click();
+  await page.getByLabel('Filter the scalar list').fill('val/');
+  const all = page.getByRole('button', { name: /^Add all \d+ matching$/ });
+  const n = Number((await all.textContent())!.match(/\d+/)![0]);
+  expect(n).toBeGreaterThan(1);
+  await all.click();
+  await expect(page).toHaveURL(/m=.*val%2Facc/);
+  const m = new URL(page.url().replace('#/', '')).searchParams.get('m')!.split(',');
+  expect(m).toHaveLength(n);
+  expect(m.every((x) => x.includes('val/'))).toBe(true);
+
+  // two steps chosen, then a link without them: the comparison comes back
+  await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
+  const boxes = page.getByRole('checkbox', { name: /^Compare / });
+  await boxes.nth(0).check();
+  await boxes.nth(1).check();
+  await page.goto('/#/runs');
+  await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
+  await expect(page).toHaveURL(/rows=/);
+  await expect(page.getByRole('button', { name: /^Compare\s*2$/ })).toBeVisible();
+  // clearing them is kept too
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.goto('/#/runs');
+  await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
+  await expect(page.getByRole('button', { name: /^Compare\s*0$/ })).toBeVisible();
 });
