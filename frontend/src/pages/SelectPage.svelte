@@ -587,9 +587,9 @@
       <table>
         <thead
           ><tr
-            ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Artifact</th><th
-              class="l">Why</th
-            ><th class="l">When</th><th></th></tr
+            ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Why</th><th
+              class="l">When</th
+            ><th class="l">Artifact</th><th></th></tr
           ></thead
         >
         <tbody>
@@ -602,11 +602,19 @@
                 {#if !p.key}<span class="chip chip-warn sm">run not found</span>{/if}</td
               >
               <td class="mono">{p.step.toLocaleString()}</td>
-              <td class="l mono small kvs"
-                >{#each Object.entries(p.metrics) as [m, v] (m)}<span class="kv" title={m}
-                    >{tailName(m, 30)} {p.directions[m] ? arrow(p.directions[m]) : ''} <b>{fmtNum(v)}</b></span
-                  >{/each}</td
+              <td class="l kvs"
+                ><table class="kvt">
+                  <tbody>
+                    {#each Object.entries(p.metrics) as [m, v] (m)}<tr
+                        ><td class="mono k" title={m}
+                          >{tailName(m, 44)} {p.directions[m] ? arrow(p.directions[m]) : ''}</td
+                        ><td class="mono v"><b>{fmtNum(v)}</b></td></tr
+                      >{/each}
+                  </tbody>
+                </table></td
               >
+              <td class="l note">{p.note || '—'}</td>
+              <td class="l faint">{fmtDate(p.edited ?? p.created)}</td>
               <td class="l"
                 >{#if p.checkpoint}<button
                     class="chip"
@@ -619,8 +627,6 @@
                     ><Icon name="artifact" size={12} /> {p.checkpoint.artifact} v{p.checkpoint.version ?? '?'}</button
                   >{:else}<span class="faint">None</span>{/if}</td
               >
-              <td class="l note">{p.note || '—'}</td>
-              <td class="l faint">{fmtDate(p.edited ?? p.created)}</td>
               <td class="actions">
                 {#if p.key}<button
                     class="btn btn-ghost sm icon-btn"
@@ -1660,7 +1666,9 @@
   }
   td.note {
     white-space: normal;
-    max-width: 40ch;
+    min-width: 24ch;
+    max-width: 70ch;
+    width: 40%;
     color: var(--muted);
   }
   .sum {
@@ -1692,14 +1700,25 @@
     height: 28px;
     width: 30px;
   }
-  /* many scalars wrap inside their cell, so the row's buttons stay in view */
+  /* the scalars of a pick as a small name | value table */
   td.kvs {
-    white-space: normal;
+    vertical-align: top;
   }
-  .kv {
-    display: inline-block;
-    white-space: nowrap;
-    margin-right: 12px;
+  .kvt {
+    width: auto;
+    font-size: 12px;
+  }
+  .kvt td {
+    padding: 1px 0;
+    border: 0;
+  }
+  .kvt td.k {
+    text-align: left;
+    color: var(--muted);
+    padding-right: 16px;
+  }
+  .kvt td.v {
+    text-align: right;
   }
   .flag {
     display: inline-flex;
