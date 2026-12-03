@@ -141,7 +141,7 @@ export function defaultStat(metric: string): Extreme {
   const words = metric
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .toLowerCase()
-    .split(/[^a-z0-9]+|(?<=[a-z])(?=[0-9])/);
+    .split(/[^a-z0-9]+|(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])/);
   return words.some((w) => LOWER.has(w) || LOWER_END.test(w)) ? 'min' : 'max';
 }
 
