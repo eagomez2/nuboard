@@ -631,6 +631,9 @@ class Run:
         self.config = _config_to_dict(config)
         self._meta: dict[str, Any] = {}
         self._prior_summary: dict[str, Any] = {}
+        # scalars logged again after a resume, summarized over every session
+        # at the end
+        self._settled: dict[str, dict[str, Any]] = {}
 
         if self.dist.is_main and self.job is None:
             self._write_initial_meta(
@@ -1052,6 +1055,50 @@ class Run:
 
         self._next_step = self._last_step = step + 1 if points else 0
 
+    def _settle_resumed_summary(self) -> None:
+        """Summarize scalars logged again after a resume from all sessions.
+
+        While running, such a scalar's summary covers only this session. Once
+        it is written, the merged series (the earlier session up to where this
+        one started, then this one, as the viewer draws it) gives the whole
+        run's min, max, count and last value.
+        """
+
+        if self._writer is None or not self._prior_summary:
+            return
+
+        again = [m for m in self._writer.summary() if m in self._prior_summary]
+
+        if not again:
+            return
+
+        import numpy as np
+
+        from ._writer import json_float
+        from .reader import RunReader
+
+        try:
+            reader = RunReader(self.path)
+        except (OSError, ValueError):
+            return
+
+        for name in again:
+            steps, _, values = reader.scalars(name, copy=False)
+
+            if not len(steps):
+                continue
+
+            finite = values[np.isfinite(values)]
+            self._prior_summary.pop(name, None)
+            self._settled[name] = {
+                "last": json_float(float(values[-1])),
+                "step": int(steps[-1]),
+                "min": float(finite.min()) if len(finite) else None,
+                "max": float(finite.max()) if len(finite) else None,
+                "count": len(values),
+                "nonfinite": int(len(values) - len(finite)),
+            }
+
     def _save_meta(self) -> None:
         """Write `run.json` or a helper's file with the summary (rank 0)."""
 
@@ -1063,6 +1110,7 @@ class Run:
                 self._meta["summary"] = {
                     **self._prior_summary,
                     **self._writer.summary(),
+                    **self._settled,
                 }
 
             new, self._media_new = self._media_new, 0
@@ -2270,6 +2318,8 @@ class Run:
 
         if not self.dist.is_main:
             return
+
+        self._settle_resumed_summary()
 
         with self._meta_lock:
             now = time.time() if _ended is None else _ended

@@ -1252,6 +1252,27 @@ def test_resume_keeps_the_summary_of_scalars_from_earlier_sessions():
     assert summary["b"]["last"] == 2.0 and summary["b"]["step"] == 5
 
 
+def test_a_scalar_logged_again_after_a_resume_is_summarized_over_both():
+    first = nb.init("p", capture_env=False)
+
+    for s in range(10):
+        first.add_scalar("loss", 0.1 if s == 5 else 1.0 + s, step=s)
+
+    first.finish()
+    again = nb.init("p", run_id=first.id, resume="must", capture_env=False)
+
+    for s in range(8, 13):
+        again.add_scalar("loss", 2.0, step=s)
+
+    again.finish()
+    loss = json.loads((again.path / "run.json").read_text("utf-8"))["summary"][
+        "loss"
+    ]
+    # steps 0-7 of the first session, then 8-12 of the second, as charted
+    assert (loss["min"], loss["max"], loss["count"]) == (0.1, 8.0, 13)
+    assert (loss["last"], loss["step"]) == (2.0, 12)
+
+
 def test_update_config_merges_into_run_json():
     run = nb.init(
         "p", config={"optim": {"lr": 0.1, "name": "sgd"}}, capture_env=False
