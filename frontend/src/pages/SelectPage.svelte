@@ -11,7 +11,7 @@
   import { onLive } from '../lib/live';
   import { addSnapshotToReport } from '../lib/reports.svelte';
   import { router } from '../lib/router.svelte';
-  import { bestIndex, better, edge2d, niceTicks, padded, rankOf, rowId, type Dir } from '../lib/selection';
+  import { bestIndex, better, edge2d, niceTicks, padded, rankByPlace, rankOf, rowId, type Dir } from '../lib/selection';
   import { svgToPng } from '../lib/snapshot';
   import { app } from '../lib/state.svelte';
 
@@ -20,10 +20,10 @@
   // other row beats on every scalar (the server finds it, see nuboard/selection.py). Rows can be
   // compared side by side and picked with a note, saved in the project's picks.json.
   // URL: `m` the scalars, `dirs` this view's own direction of each (empty: the project's), `tx` and
-  // `ty` the scatter axes, `rows` the rows to compare, `order` the shortlist's column, `pane` the
-  // tab. Names other pages use (`x`, `sort`, `tab`) are avoided, as the URL is kept across pages.
+  // `ty` the scatter axes, `rows` the rows to compare, `order` the shortlist's column, `corder`
+  // `rank` to put the compared columns in the order of their rank, `pane` the tab. Names other pages use (`x`, `sort`, `tab`) are avoided, as the URL is kept across pages.
 
-  const MAX_COMPARE = 6;
+  const MAX_COMPARE = 12;
   const SHOWN = 100; // shortlist rows shown before "Show all"
 
   const runs = $derived(app.visibleRuns().filter((r) => r.metric_count > 0));
@@ -399,6 +399,60 @@
       ? config.keys.filter((k) => new Set(comparedKeys.map((key) => JSON.stringify(config!.values[k]?.[key]))).size > 1)
       : [],
   );
+  // ---- ranking the compared steps ----
+  // Each compared step's place on every scalar (1st, 2nd, ...), averaged: only the order counts,
+  // so scalars of any unit and direction weigh the same.
+  const ranking = $derived(
+    compared.length > 1
+      ? rankByPlace(
+          compared.map((r) => r.values),
+          dirs,
+        )
+      : null,
+  );
+  const bestVal = $derived(
+    bestIndex(
+      compared.map((r) => r.values),
+      dirs,
+    ).map((b, k) => compared[b]?.values[k]),
+  );
+  let cmpScrolled = $state(false);
+  // the width of the label column: dragged on its edge, kept per viewer; names shorten to fit it
+  const LABEL_KEY = 'nuboard-compare-label-width';
+  const LABEL_W = 230;
+  let labelW = $state(Number(globalThis.localStorage?.getItem(LABEL_KEY)) || LABEL_W);
+  const labelChars = $derived(Math.max(12, Math.floor((labelW - 48) / 7.6)));
+  const fitW = $derived(Math.min(900, Math.max(LABEL_W, 60 + 7.6 * Math.max(0, ...metrics.map((m) => m.length)))));
+  function setLabelW(w: number) {
+    labelW = Math.round(Math.min(900, Math.max(160, w)));
+    try {
+      localStorage.setItem(LABEL_KEY, String(labelW));
+    } catch {
+      /* private mode: the width lasts for this page only */
+    }
+  }
+  function dragLabel(e: PointerEvent) {
+    const el = e.currentTarget as HTMLElement;
+    const x0 = e.clientX;
+    const w0 = labelW;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => setLabelW(w0 + ev.clientX - x0);
+    const up = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+  }
+  const byRank = $derived(router.get('corder') === 'rank');
+  const cols = $derived.by(() => {
+    const idx = compared.map((_, i) => i);
+    return ranking && byRank ? idx.sort((a, b) => ranking.score[a] - ranking.score[b]) : idx;
+  });
+  const tied = (i: number) => !!ranking && ranking.rank.filter((x) => x === ranking.rank[i]).length > 1;
+  const ordinal = (n: number) => `${n}${['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? 'th'}`;
+  const fmtAvg = (g: number) => (Number.isInteger(g) ? String(g) : g.toFixed(2));
+
   function spark(key: string, metric: string, step: number, w = 120, h = 30) {
     const c = curves[metric]?.[key];
     if (!c || c.x.length < 2) return null;
@@ -979,9 +1033,39 @@
       <button class="btn" onclick={() => router.set({ pane: null })}>Back to the candidates</button>
     </div>
   {:else}
-    <div class="card cmp" style="grid-template-columns: 230px repeat({compared.length}, minmax(180px, 1fr))">
-      <div class="ch"><span class="label">{compared.length} step{compared.length === 1 ? '' : 's'}</span></div>
-      {#each compared as r (r.id)}
+    <div
+      class="card cmp"
+      class:scrolled={cmpScrolled}
+      onscroll={(e) => (cmpScrolled = e.currentTarget.scrollLeft > 0)}
+      style="grid-template-columns: {labelW}px repeat({compared.length}, minmax(310px, 1fr))"
+    >
+      <div class="ch">
+        <button
+          class="resize"
+          aria-label="Resize the names column (double-click to fit the longest name)"
+          title="Drag to widen the names · double-click to fit the longest name"
+          onpointerdown={dragLabel}
+          ondblclick={() => setLabelW(labelW >= fitW ? LABEL_W : fitW)}
+          onkeydown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              setLabelW(labelW + (e.key === 'ArrowRight' ? 20 : -20));
+            }
+          }}
+        ></button>
+        <span class="label">{compared.length} step{compared.length === 1 ? '' : 's'}</span>
+        {#if ranking}
+          <button
+            class="btn btn-ghost sm order"
+            class:on={byRank}
+            title="Put the columns in the order of their rank"
+            onclick={() => router.set({ corder: byRank ? null : 'rank' })}
+            ><Icon name="sliders" size={13} /> {byRank ? 'Ordered by rank' : 'Order by rank'}</button
+          >
+        {/if}
+      </div>
+      {#each cols as i (compared[i].id)}
+        {@const r = compared[i]}
         <div class="ch">
           <div class="nm">
             <i class="dot" style="background:{color(r)}"></i><span class="mono trunc">{runOf(r).name}</span>
@@ -994,6 +1078,12 @@
           </div>
           <div class="faint small">step {r.step.toLocaleString()} · {runOf(r).project}</div>
           <div class="tags">
+            {#if ranking}<span
+                class="badge rk"
+                class:first={ranking.rank[i] === 1}
+                title="Average place: {fmtAvg(ranking.score[i])} of {compared.length}"
+                >#{ranking.rank[i]}{tied(i) ? ' · tied' : ''}</span
+              >{/if}
             {#if pickedIds.has(r.id)}<span class="badge pick"><Icon name="flag" size={11} /> picked</span>{/if}
             {#if !r.front}<span class="badge">not a candidate</span>{/if}
           </div>
@@ -1001,11 +1091,17 @@
       {/each}
 
       <div class="grp label">
-        Scalars at that step <span class="sub">· the dashed line marks the step on the whole run</span>
+        <span class="stick">
+          Scalars at that step <span class="sub"
+            >· the dashed line marks the step on the whole run · place among the steps compared, and difference from the
+            best</span
+          >
+        </span>
       </div>
       {#each metrics as m, k (m)}
-        <div class="rh mono" title={m}>{tailName(m, 24)}&nbsp;{arrow(dirs[k])}</div>
-        {#each compared as r (r.id)}
+        <div class="rh mono" title={m}>{tailName(m, labelChars)}&nbsp;{arrow(dirs[k])}</div>
+        {#each cols as i (compared[i].id)}
+          {@const r = compared[i]}
           {@const top = compared.every((o) => !better(o.values[k], r.values[k], dirs[k]))}
           {@const sp = spark(r.key, m, r.step)}
           <div class="val">
@@ -1021,22 +1117,71 @@
                 /></svg
               >
             {/if}
-            <span class="faint small"
-              >#{rankOf(
-                front.map((f) => f.values[k]),
-                r.values[k],
-                dirs[k],
-              )} of {front.length}</span
-            >
+            {#if ranking}
+              {@const pl = ranking.places[i][k]}
+              <span
+                class="gap small"
+                class:zero={pl === 1}
+                class:far={pl === compared.length}
+                title="#{rankOf(
+                  front.map((f) => f.values[k]),
+                  r.values[k],
+                  dirs[k],
+                )} of {front.length} on the shortlist"
+              >
+                <span>{pl === 1 ? '1st' : `${ordinal(pl)} of ${compared.length}`}</span>
+                {#if pl > 1}<b class="mono"
+                    >{dirs[k] === 'min' ? '+' : '−'}{String(
+                      Number(Math.abs(r.values[k] - bestVal[k]).toPrecision(2)),
+                    )}</b
+                  >{/if}
+              </span>
+            {:else}
+              <span class="faint small"
+                >#{rankOf(
+                  front.map((f) => f.values[k]),
+                  r.values[k],
+                  dirs[k],
+                )} of {front.length}</span
+              >
+            {/if}
           </div>
         {/each}
       {/each}
 
       {#if compared.length > 1}
-        <div class="grp label">Summary <span class="sub">· among the steps compared</span></div>
+        <div class="grp label">
+          <span class="stick">Summary <span class="sub">· among the steps compared</span></span>
+        </div>
+        {#if ranking}
+          <div
+            class="rh top"
+            title="On each scalar the steps are placed 1st to {compared.length}th, then the places are averaged. Only the order counts, not the size of the gaps."
+          >
+            Rank&nbsp;<Icon name="info" size={12} />
+          </div>
+          {#each cols as i (compared[i].id)}
+            <div class="sum">
+              <span class="count rank" class:win={ranking.rank[i] === 1}
+                >#{ranking.rank[i]}{tied(i) ? ' · tied' : ''}</span
+              >
+              <span class="small">average place {fmtAvg(ranking.score[i])} of {compared.length}</span>
+            </div>
+          {/each}
+          <div class="rh top">Worst place</div>
+          {#each cols as i (compared[i].id)}
+            {@const w = ranking.worst[i]}
+            <div class="sum">
+              <span class="count" class:bad={w.place === compared.length} class:meh={w.place < compared.length}
+                >{ordinal(w.place)} of {compared.length}</span
+              >
+              <span class="mono small" title={metrics[w.k]}>{tailName(metrics[w.k], 34)}</span>
+            </div>
+          {/each}
+        {/if}
         {#each [['Best on', wins], ['Worst on', losses]] as const as [label, lists] (label)}
           <div class="rh top">{label}</div>
-          {#each compared as r, i (r.id)}
+          {#each cols as i (compared[i].id)}
             <div class="sum">
               {#if lists[i].length}
                 <span class="count" class:win={label === 'Best on'}>{lists[i].length} of {metrics.length}</span>
@@ -1048,18 +1193,22 @@
       {/if}
 
       {#if configDiff.length}
-        <div class="grp label">Config <span class="sub">· only the keys that differ</span></div>
+        <div class="grp label">
+          <span class="stick">Config <span class="sub">· only the keys that differ</span></span>
+        </div>
         {#each configDiff.slice(0, 30) as key (key)}
-          <div class="rh mono" title={key}><span class="trunc">{tailName(key, 26)}</span></div>
-          {#each compared as r (r.id)}
+          <div class="rh mono" title={key}><span class="trunc">{tailName(key, labelChars)}</span></div>
+          {#each cols as i (compared[i].id)}
+            {@const r = compared[i]}
             <div class="mono cfg trunc">{fmtValue(config?.values[key]?.[r.key])}</div>
           {/each}
         {/each}
       {/if}
 
-      <div class="grp label">Artifacts <span class="sub">· logged by the run</span></div>
+      <div class="grp label"><span class="stick">Artifacts <span class="sub">· logged by the run</span></span></div>
       <div class="rh">at that step</div>
-      {#each compared as r (r.id)}
+      {#each cols as i (compared[i].id)}
+        {@const r = compared[i]}
         {@const ck = checkpointsAt(r)}
         {@const near = ck.length ? null : nearest(r)}
         <div class="cks">
@@ -1692,5 +1841,102 @@
     background: var(--warn-bg);
     color: var(--warn);
     border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  }
+  .badge.rk {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .badge.rk.first {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  /* the row labels stay in view while the columns scroll sideways */
+  .cmp .rh,
+  .cmp > .ch:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  /* a divider only while columns scroll under the labels */
+  .cmp.scrolled .rh,
+  .cmp.scrolled > .ch:first-child {
+    box-shadow: 1px 0 0 var(--border);
+  }
+  .cmp .grp .stick {
+    position: sticky;
+    left: 14px;
+  }
+  .resize {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    width: 8px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    z-index: 2;
+  }
+  .resize::after {
+    content: '';
+    position: absolute;
+    top: 25%;
+    bottom: 25%;
+    left: 3px;
+    width: 2px;
+    border-radius: 1px;
+    background: transparent;
+  }
+  /* the grip shows only when the pointer is on the names column's header */
+  .cmp > .ch:first-child:hover .resize::after {
+    background: var(--border);
+  }
+  .resize:hover::after,
+  .resize:focus-visible::after {
+    background: var(--accent);
+  }
+  .val svg {
+    flex: none;
+  }
+  .gap {
+    margin-left: auto;
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .gap b {
+    font-weight: 500;
+    color: var(--text);
+    font-size: 11.5px;
+  }
+  .gap.zero {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .gap.far span {
+    color: var(--warn);
+  }
+  .sum .count.rank {
+    font-size: 13px;
+  }
+  .sum .count.bad {
+    background: var(--warn-bg);
+    color: var(--warn);
+  }
+  .sum .count.meh {
+    background: var(--panel-2);
+    color: var(--muted);
+  }
+  .order {
+    align-self: flex-start;
+    margin-top: 6px;
+  }
+  .order.on {
+    color: var(--accent);
   }
 </style>
