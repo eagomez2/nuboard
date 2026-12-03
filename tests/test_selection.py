@@ -355,3 +355,32 @@ def test_a_checkpoint_saved_before_its_evaluation_goes_with_its_step(
     (ckpt,) = got["runs"][0]["checkpoints"]
     # val/acc alone would say step 1000; train/loss was logged at 2000
     assert (ckpt["step"], ckpt["exact"], ckpt["row"]) == (2000, False, 2000)
+
+
+def test_pareto_mask_matches_a_brute_force_front():
+    rng = np.random.default_rng(3)
+
+    for _ in range(200):
+        k = int(rng.integers(1, 5))
+        n = int(rng.integers(0, 40))
+        # rounded, so equal values and equal rows happen
+        values = np.round(rng.normal(size=(n, k)), 1)
+        dirs = list(rng.choice(["min", "max"], k))
+        x = values * np.array([1 if d == "min" else -1 for d in dirs])
+        want = [
+            not any(
+                np.all(x[j] <= x[i]) and np.any(x[j] < x[i]) for j in range(n)
+            )
+            for i in range(n)
+        ]
+        assert pareto_mask(values, dirs).tolist() == want
+
+
+def test_a_bad_json_body_is_a_400_not_a_crash(client):
+    headers = {"content-type": "application/json"}
+    bad = client.post("/api/picks", content=b"not json", headers=headers)
+    listed = client.post("/api/picks", content=b"[1]", headers=headers)
+    plain = client.post("/api/picks", content=b"{}")
+
+    assert (bad.status_code, listed.status_code) == (400, 400)
+    assert plain.status_code == 415

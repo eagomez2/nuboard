@@ -34,6 +34,7 @@ from ...artifacts import (
 from ...catalog import cache_dir as default_cache_dir
 from ..common import (
     JSON,
+    json_body,
     send_file,
 )
 from ..context import Context
@@ -68,7 +69,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         """
 
         if request.method == "POST":
-            body = await request.json()
+            body = await json_body(request)
             action = body.get("action") if isinstance(body, dict) else None
 
             if action not in ("start", "resume", "stop"):
@@ -369,12 +370,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             )
             return JSON({"error": hint}, status_code=403)
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         return (
             body
             if isinstance(body, dict)

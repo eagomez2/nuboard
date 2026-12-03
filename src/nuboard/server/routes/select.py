@@ -23,7 +23,7 @@ from ...selection import (
     read_picks,
     save_pick,
 )
-from ..common import JSON
+from ..common import JSON, json_body
 from ..context import Context
 
 MAX_METRICS = 12
@@ -364,12 +364,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         (a pick id). Returns the saved pick, or what was deleted.
         """
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
 
         if not isinstance(body, dict):
             return JSON({"error": "expected a JSON object"}, status_code=400)

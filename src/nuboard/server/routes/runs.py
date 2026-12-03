@@ -36,6 +36,7 @@ from ..common import (
     JSON,
     _brief,
     _sweep_keys,
+    json_body,
     send_file,
     text_part,
 )
@@ -336,12 +337,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         key, and `updated`, the runs that were saved.
         """
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         keys = body.get("keys") or (
             [request.path_params["key"]]
             if "key" in request.path_params
