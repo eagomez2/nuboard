@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Shortlist Picks show scalars as a name and value table.** The **Why** column is wider so comments wrap less, and **Artifact** moved to the last column before the buttons (#118).
+- **Choose several picks and open them together.** Each pick has a checkbox, and a bar at the bottom opens the chosen picks in **Compare side by side**, in **Charts**, or in **Media** at their picked steps (the new **At picked steps** mode). Each row keeps only **Edit pick** and **Remove pick**. Charts and Media open scoped to the picked runs, so the top banner offers the other pages and **Show all** (#119).
+
 ## 0.36.1
 
 Ranking in Shortlist Compare, room for more steps side by side, and a comparison that is kept between visits. No new dependencies; run folders, `picks.json` and the public Python API are unchanged.

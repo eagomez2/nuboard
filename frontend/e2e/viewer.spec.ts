@@ -3075,3 +3075,28 @@ test('shortlist adds every scalar a filter matches, and keeps the chosen steps f
   await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
   await expect(page.getByRole('button', { name: /^Compare\s*0$/ })).toBeVisible();
 });
+
+test('shortlist picks are chosen with a checkbox and opened together in Compare and Media', async ({ page }) => {
+  await page.goto('/#/select?project=vit-ablations&pane=picks');
+  const box = page.getByRole('checkbox', { name: /^Choose the pick of / }).first();
+  await box.check();
+  const bar = page.getByRole('toolbar', { name: 'Chosen picks' });
+  await expect(bar.getByText('1 pick chosen')).toBeVisible();
+  // the row keeps edit and remove only
+  await expect(page.locator('.card.list td.actions').first().getByRole('button')).toHaveCount(2);
+  await expect(page.getByRole('button', { name: 'Remove pick' }).first()).toBeVisible();
+
+  await bar.getByRole('button', { name: 'Compare side by side' }).click();
+  await expect(page).toHaveURL(/pane=compare/);
+  await expect(page).toHaveURL(/rows=[^&]+%40100/);
+  await expect(page.locator('.card.cmp .ch', { hasText: 'step 100' })).toBeVisible();
+
+  await page.getByRole('button', { name: /^Picks/ }).click();
+  await page
+    .getByRole('checkbox', { name: /^Choose the pick of / })
+    .first()
+    .check();
+  await page.getByRole('toolbar', { name: 'Chosen picks' }).getByRole('button', { name: 'Open in Media' }).click();
+  await expect(page).toHaveURL(/#\/media\?.*mmode=picked/);
+  await expect(page.getByRole('button', { name: 'At picked steps' })).toHaveAttribute('aria-pressed', 'true');
+});
