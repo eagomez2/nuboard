@@ -209,8 +209,16 @@
   }
   const ckptLabel = (c: StepCheckpoint) => `${c.artifact} v${c.version ?? '?'}`;
   // a checkpoint as a choice for a pick at `step`: its own step when another, and whether it was guessed
+  type PickCheckpoint = NonNullable<SavedPick['checkpoint']>;
+  // a pick's checkpoint as a choice's value, and back ('' is none)
+  const ckptValue = (c: PickCheckpoint | null) => (c ? JSON.stringify([c.project ?? null, c.artifact, c.version]) : '');
+  function ckptFrom(value: string): PickCheckpoint | null {
+    if (!value) return null;
+    const [project, artifact, version] = JSON.parse(value) as [string | null, string, number | null];
+    return { artifact, version, ...(project ? { project } : {}) };
+  }
   const ckptOption = (c: StepCheckpoint, step: number) => ({
-    value: `${c.artifact}\n${c.version}`,
+    value: ckptValue({ project: c.project, artifact: c.artifact, version: c.version }),
     label: `${ckptLabel(c)}${c.step === null ? ' (step unknown)' : c.step !== step ? ` (step ${c.step.toLocaleString()}${c.exact ? '' : ', guessed'})` : c.exact ? '' : ' (step guessed from when it was saved)'}`,
   });
   const openCheckpoint = (c: StepCheckpoint) =>
@@ -526,7 +534,13 @@
               label: 'Artifact to go with it',
               options: [...options, { value: '', label: 'None' }],
               // a checkpoint of another step is offered, never chosen for you
-              value: own.length ? options[0].value : '',
+              // only a checkpoint that said it is of this step is chosen for you
+              value: own.some((c) => c.exact)
+                ? ckptOption(
+                    own.find((c) => c.exact)!,
+                    r.step,
+                  ).value
+                : '',
             },
           ]
         : []),
@@ -537,7 +551,7 @@
       confirm: existing ? 'Save pick' : 'Pick step',
     });
     if (!got) return;
-    const [artifact, version] = (got[1] ?? '').split('\n');
+    const checkpoint = ckptFrom(got[1] ?? '');
     try {
       await api.savePick(run.project, {
         id: existing?.id,
@@ -547,7 +561,7 @@
         note: got[0],
         metrics: Object.fromEntries(metrics.map((m, k) => [m, r.values[k]])),
         directions: Object.fromEntries(metrics.map((m, k) => [m, dirs[k]])),
-        checkpoint: artifact ? { artifact, version: version && version !== 'null' ? Number(version) : null } : null,
+        checkpoint,
       });
       await loadPicks();
     } catch (e) {
@@ -557,7 +571,7 @@
   // Edit a pick's note and artifact; the scalars and directions it was picked with are kept
   async function editNote(p: SavedPick) {
     const run = data?.runs.find((x) => x.key === p.key);
-    const cur = p.checkpoint ? `${p.checkpoint.artifact}\n${p.checkpoint.version}` : '';
+    const cur = ckptValue(p.checkpoint ? { project: p.project, ...p.checkpoint } : null);
     const options = (run?.checkpoints ?? []).map((c) => ckptOption(c, p.step));
     if (cur && !options.some((o) => o.value === cur))
       options.unshift({ value: cur, label: `${p.checkpoint!.artifact} v${p.checkpoint!.version ?? '?'}` });
@@ -572,13 +586,8 @@
       { confirm: 'Save' },
     );
     if (got === null) return;
-    const [artifact, version] = (options.length ? (got[1] ?? '') : cur).split('\n');
     await api
-      .savePick(p.project, {
-        ...p,
-        note: got[0],
-        checkpoint: artifact ? { artifact, version: version && version !== 'null' ? Number(version) : null } : null,
-      })
+      .savePick(p.project, { ...p, note: got[0], checkpoint: ckptFrom(options.length ? (got[1] ?? '') : cur) })
       .catch((e) => notice('Not saved', e.message));
     await loadPicks();
   }
@@ -716,7 +725,7 @@
                     class="chip"
                     onclick={() =>
                       router.go('artifacts', {
-                        art: `${p.project}|${p.checkpoint!.artifact}|${p.checkpoint!.version}`,
+                        art: `${p.checkpoint!.project ?? p.project}|${p.checkpoint!.artifact}|${p.checkpoint!.version}`,
                         cmp: null,
                         tab: null,
                       })}
