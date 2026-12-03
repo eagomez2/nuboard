@@ -103,10 +103,27 @@ export function hasFilterSyntax(text: string): boolean {
 }
 
 /**
- * The filter of a box whose text is a regular expression (`regex` mode), as the Charts and Media
- * filters have always been: while the text is not a valid regex yet, it matches as plain text.
+ * The Charts and Media filters once read their text as a regular expression; they now read it as
+ * every other filter does. Text from an old link or saved view that only made sense as a regex
+ * (`^eval/`, `loss|acc`) becomes that regex in slashes, so it still matches the same keys; a `.`
+ * alone is now plain text, as it is in a name. Text already in the new syntax is kept.
  */
-export function regexFilter(text: string): KeyFilter {
-  const f = keyFilter(text, { regex: true });
-  return f.error ? keyFilter(text) : f;
+export function fromRegexText(text: string): string {
+  const trimmed = text.trim();
+  const whole = trimmed.replace(/^!/, '');
+  if (!trimmed || (whole.length > 1 && whole.startsWith('/') && whole.endsWith('/'))) return text;
+  const terms = trimmed.split(/\s+/).map((t) => {
+    const exclude = t.startsWith('!') ? '!' : '';
+    const body = t.slice(exclude.length);
+    if (body.length > 1 && body.startsWith('/') && body.endsWith('/')) return t;
+    if (!/[\^$*+?()[\]{}|\\]/.test(body)) return t;
+    try {
+      new RegExp(body);
+    } catch {
+      return t;
+    }
+    return `${exclude}/${body}/`;
+  });
+  const out = terms.join(' ');
+  return out === trimmed ? text : out;
 }

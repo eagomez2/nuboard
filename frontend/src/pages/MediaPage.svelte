@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { regexFilter } from '../lib/keyfilter';
+  import { fromRegexText, keyFilter } from '../lib/keyfilter';
   import { pickMatches } from '../lib/runlabel';
   import ScalarStat from '../components/ScalarStat.svelte';
   import HistChart from '../components/HistChart.svelte';
@@ -113,7 +113,16 @@
     router.set({ mkinds: kinds.length === 1 && kinds[0] === k ? null : k });
   }
   const find = $derived(router.get('mfind'));
-  const findFilter = $derived(regexFilter(find));
+  const findFilter = $derived(keyFilter(find));
+  // a link or saved view from when this box read its text as a regex: converted once on arrival
+  // (lib/keyfilter.ts fromRegexText), never while typing
+  let findTyped: string | null = null;
+  $effect(() => {
+    const v = find;
+    if (v === findTyped) return;
+    const c = fromRegexText(v);
+    if (c !== v) router.set({ mfind: c });
+  });
 
   // Keys of the chosen kinds before the filter, for the "N of M" count
   const keyTotal = $derived.by(() => {
@@ -716,10 +725,10 @@
       </div>
       <input
         class="input sm find mono"
-        placeholder="Filter keys (regex, !exclude)"
+        placeholder="Filter keys (/regex/, !exclude)"
         aria-label="Filter keys"
         value={find}
-        oninput={(e) => router.set({ mfind: e.currentTarget.value })}
+        oninput={(e) => ((findTyped = e.currentTarget.value), router.set({ mfind: e.currentTarget.value }))}
         onkeydown={(e) => e.key === 'Escape' && router.set({ mfind: null })}
       />
       {#if find}<span class="faint small">{byKey.size} of {keyTotal}</span>{/if}
@@ -1177,14 +1186,14 @@
         title="Tick the item every card shows, in all the sections that match the filter"
         >Select all shown ({shownCount})</button
       >
-      <button class="btn btn-ghost" onclick={clearPicked} disabled={!nPicked}>Clear</button>
       <button class="btn btn-ghost" disabled={!nPicked} onclick={downloadPicked}
         ><Icon name="download" size={15} /> Download {nPicked || ''} as .zip</button
       >
+      <span class="sep" aria-hidden="true"></span>
       <button class="btn btn-primary" disabled={!nPicked} onclick={savePicked}
         ><Icon name="bookmark" size={15} /> Add {nPicked || ''} to report</button
       >
-      <button class="btn btn-ghost" onclick={stopSelecting}>Done</button>
+      <button class="btn btn-ghost" title="Clear the selection and stop selecting" onclick={stopSelecting}>Done</button>
     {/if}
   </div>
 {/if}
