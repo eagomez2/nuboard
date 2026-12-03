@@ -49,6 +49,12 @@
     router.set({ dir: own.set && next === own.direction ? null : next });
     onflip?.(next);
   }
+  function reset() {
+    const before = direction.direction;
+    router.set({ dir: null });
+    // the project's direction differs: as for a click on the arrow
+    if (own.direction && own.direction !== before) onflip?.(own.direction);
+  }
   async function save() {
     if (!saveTo || !direction.direction) return;
     error = '';
@@ -83,9 +89,7 @@
       onclick={save}>Save for everyone</button
     >
   {/if}
-  <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={() => router.set({ dir: null })}
-    >Reset</button
-  >
+  <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={reset}>Reset</button>
 {/if}
 {#if error}<span class="err">{error}</span>{/if}
 

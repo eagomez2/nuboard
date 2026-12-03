@@ -576,7 +576,11 @@
   // Edit a pick's note and artifact; the scalars and directions it was picked with are kept
   async function editNote(p: SavedPick) {
     const run = data?.runs.find((x) => x.key === p.key);
-    const cur = ckptValue(p.checkpoint ? { project: p.project, ...p.checkpoint } : null);
+    // a checkpoint outside this folder gets a value of its own, never one of the run's options
+    const c0 = p.checkpoint;
+    const cur = ckptValue(
+      c0 ? { ...c0, project: c0.project ?? (c0.project_path ? `@${c0.project_path}` : p.project) } : null,
+    );
     const options = (run?.checkpoints ?? []).map((c) => ckptOption(c, p.step));
     if (cur && !options.some((o) => o.value === cur))
       options.unshift({
