@@ -88,8 +88,8 @@ means the same thing on every page:
   **Max** and **Last** of each run's history (`res` in the URL). The **↑** /
   **↓** button next to the scalar says which way is better (see
   [Which way is better](#which-way-is-better)); sorting by the result starts
-  with the best runs. Click a column
-  header to sort. The list is virtualized, so thousands of runs scroll
+  with the best runs, and the header says it in words ("lower is better"). Click a column
+  header to sort; the arrow after a header name only marks the sort order. The list is virtualized, so thousands of runs scroll
   smoothly.
 - **Filter box**: narrows the runs by name, id, status, project, tags and
   notes, such as `#sweep !crashed` (see [Filter boxes](#filter-boxes); kept in
@@ -403,7 +403,7 @@ them to see all).
 - **Select items**: the button above All scalars adds a checkbox to every
   small chart. The bar at the bottom then works on what you ticked, as on the
   Media page: **Select all shown** ticks every chart the scalar filter leaves
-  (all pages, folded sections too), **Add N to report** adds them to a
+  (all pages, folded sections too), **Done** clears the selection and removes the checkboxes, **Add N to report** adds them to a
   [report](reports.md) in the order you ticked them, and **Download N as
   .zip** saves each as a PNG named after its scalar (`train/loss` becomes
   `train_loss.png`). Each chart is drawn as the grid shows it: runs,
@@ -454,7 +454,7 @@ itself.
 
 Whether lower or higher is better for a scalar (or a table column) is one
 setting per project, shown as an arrow next to it, as papers mark it: **↓**
-lower is better, **↑** higher is better. Sweeps and the Runs result column rank
+lower is better, **↑** higher is better. Sweeps, the Shortlist and the Runs result column rank
 by it, tables color their changes by it, and hypothesis cards set to Last pick
 their top run by it. Hover the arrow to see what it says and where it comes
 from.
@@ -594,7 +594,7 @@ lines changed. The step slider keeps working while it is on.
 chart" overlay. The bar at the bottom then works on what you ticked:
 **Select all shown** ticks the item every card shows in the sections your
 filters leave (all pages, folded sections too; overlays only while their
-section is open), **Download N as .zip** saves them as one zip, with a progress
+section is open), **Done** clears the selection and removes the checkboxes, **Download N as .zip** saves them as one zip, with a progress
 bar and **Cancel**, and **Add N to report** adds them to a report together
 (see [Reports](reports.md)). The zip is built in the browser and holds each
 item as logged, named `<run>-<key>-<step>`; a waveform figure goes in as its

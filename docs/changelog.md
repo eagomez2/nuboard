@@ -1,24 +1,40 @@
 # Changelog
 
-## 0.37.0
+## 0.37.1
 
-`nuboard export` copies chosen runs with what they need, locally or over ssh; picks can be opened together; and seven audit rounds of fixes so the Shortlist never offers the wrong step or checkpoint. No new dependencies (`export` uses `rsync` when installed). Run folders and the public Python API are unchanged; `picks.json` may now store a checkpoint in another project by its relative path, which older versions may not open. Old Charts and Media filter links are converted once when opened.
+Copy chosen runs to another machine with `nuboard export`, open several picks together, and a Shortlist you can trust to offer the right step and checkpoint. No new dependencies (`export` uses `rsync` when it is installed). Run folders and the Python API are unchanged.
 
-- **Copy chosen runs with what they need: `nuboard export`.** `nuboard export gpu:~/exp ~/inspect -q 'name = "baseline"'` copies the runs a query or `--run` chooses, with the artifact versions they used or produced and their projects' views, reports, picks and settings, keeping the layout so `nuboard up ~/inspect` shows them as they were. A `host:path` copies over ssh with rsync; anything else is a local copy, and the first lines always say which and with which method (`--method rsync|python`; Python copies local folders when rsync is missing). Options after `--` go to rsync unchanged. Copies resume and only bring what changed, project files DEST already has are kept, `--no-media` and `--no-artifacts` leave out the large files, `--dry-run` shows the sizes and commands, and `--list` prints the files for `rsync --files-from`. Missing tools (exit 3) and failed copies (exit 4) are reported apart. The file format is unchanged.
-- **Fixes from the final audit.** A second `nuboard export` into the same folder keeps the notes, tags and stars added there; a `--run` that names no run copies nothing and exits 2; an artifact name with `..` in a hand-edited `run.json` can no longer copy files from outside `SOURCE`; and planning reads each project's artifact versions once, so choosing among thousands of runs is fast. The new Charts and Media filters use their own link keys (`cfilter`, `mfilter`), so only old links are converted and text you type survives a reload exactly. The Runs **Result** header says when the projects shown disagree on the direction (#153).
-- **One selection bar, one "better" arrow, one filter syntax.** Every selection bar reads **N selected**, with the main button last and × (or **Done** in Charts and Media, which also clears) at the end; the Shortlist bar's **Charts** and **Media** buttons match Runs', and its Candidates table gets a select-all checkbox. On the Shortlist a flipped direction can be kept with **Save for everyone** or undone with **Reset**, as on Runs; in table headers the arrow only marks the sorted column, and "higher is better" or "lower is better" is written under the scalar. The Charts **Filter scalars** and Media **Filter keys** boxes read text as every other filter does (plain words, `/regex/`, `!exclude`), so `acc.c` means that text; an old link or saved view whose filter was a regex is converted once when opened and shows the same keys (#152, #153).
-- **Fixes from the fourth audit.** The Artifacts page loads when a run used the same artifact version twice (as a resumed script does; it is now recorded once), and Timeline shows runs that made same-named versions in two projects. The Runs table sorts **Result** by the direction you set for the view and re-sorts when you flip the arrow, while a link or saved view keeps its own order (#146). A pick's checkpoint in a project outside the folder the viewer shows is shown with its path instead of linking to a same-named artifact. Timeline keeps the newest 1,500 runs and says so (#144).
-- **Interface details made consistent.** Filters for columns, files, checkpoint keys and hypothesis scalars take the same words, `/regex/` and `!exclude` syntax as the rest of the viewer, and Esc clears filter boxes. Charts small charts get an **Add to a report** bookmark like Sweeps', and select-all checkboxes show a partly-ticked state when only some rows are selected. Charts and Media no longer tell you to select runs when the query simply matches nothing, delete confirmations are worded as questions, and the Runs and Hypotheses scalar choosers are labelled **Scalar**. Under the hood, repeated code was merged into shared helpers (about 250 lines fewer) and run lookups and file filtering are faster (#142).
-- **Smaller fixes from the third audit.** A pick's checkpoint kept in another project is saved by its path from the pick's project, so `picks.json` reads the same wherever the viewer is opened. **Edit pick** in Compare edits the saved pick instead of re-picking it. The Runs table sorts **Result** best first for every scalar. A run killed before its summary was saved is summarized over all its sessions once resumed and finished. The Charts **Best** card leaves out runs hidden in the legend (#140).
-- **Resumed runs and the Charts Best card use the whole history.** When a resumed run finishes, a scalar it logged again is summarized over every session as the charts draw it, so Sweeps ranks it by its real best. The Charts **Best (last value)** card compares each run's real last value, whatever the zoom, and leaves out only runs whose last value is not finite (#138).
-- **Comparing picks uses the scalars they share.** **Compare side by side** from Picks opens on the scalars every chosen pick was made with (at most 12), so none is hidden; Media says when two picks of one run were opened, as it shows one step per run (#134).
-- **Charts holds still while you work.** A live run's heartbeat no longer redraws the main chart and refetches its alerts and scalar list; new points still arrive, and Pause, zoom and pin are respected (#129).
-- **Faster Shortlist, fresher Media best step, clean errors.** The shortlist of two scalars is found by one sort instead of comparing every pair (about 1 s down to 10 ms on 30,000 steps). Media's **At scalar min/max** reads a live run's latest values. A request body that is not a JSON object gets a 400 instead of a server error (#127).
-- **Which way is better is read the same everywhere.** Media's **At scalar min/max** and the Charts **Best** card start on the project's saved direction, like the Shortlist, Runs and Sweeps. When the projects shown disagree, the Shortlist, Sweeps, Media and the Charts **Best** card all use the guess from the name until you choose. The guess now looks at whole words of the name, so `answer_acc` or `power` are no longer taken for a word error rate, while `top1err` still is lower-is-better (#125, #136).
-- **Picks never get a checkpoint of another step by default.** A checkpoint saved without `step=` is marked "guessed" wherever it is offered, and the pick dialog only preselects a checkpoint that said its step; a guessed one, or one of another step, has to be chosen on purpose. The pencil on a pick changes its artifact as well as its note, and a checkpoint kept in another project now opens there (#123, #132, #140).
-- **Shortlist never loses a chosen step or a scalar's best candidate.** Compared and picked steps are always sent to the page, wherever they fall, and with more than 5,000 candidates the best one of each scalar is still sent, so the Best marks stay true (#121).
-- **Shortlist Picks show scalars as a name and value table.** The **Why** column is wider so comments wrap less, and **Artifact** moved to the last column before the buttons (#118).
-- **Choose several picks and open them together.** Each pick has a checkbox, and a bar at the bottom opens the chosen picks in **Compare side by side**, in **Charts**, or in **Media** at their picked steps (the new **At picked steps** mode). Each row keeps only **Edit pick** and **Remove pick**. Charts and Media open scoped to the picked runs, so the top banner offers the other pages and **Show all** (#119).
+### New
+
+- **`nuboard export`: copy chosen runs with what they need.** `nuboard export gpu:~/exp ~/inspect -q 'status = finished'` copies the runs a query or `--run` chooses, with the artifact versions they used or produced (from other projects too) and their projects' views, reports, picks and settings, so `nuboard up ~/inspect` shows them as they were.
+  - A `host:path` copies over ssh with rsync; anything else is a local copy. The first lines say which, and with which method (`--method rsync|python`).
+  - Options after `--` go to rsync unchanged, such as `-- -e "ssh -p 2222"`.
+  - Copies resume and only bring what changed. Files DEST already has (picks, views, a run's notes and tags) are kept.
+  - `--no-media` and `--no-artifacts` leave out the large files, `--dry-run` shows sizes and commands, and `--list` prints the files for `rsync --files-from`.
+  - Reading runs on a remote machine needs nuboard there; use `--remote-cmd "uvx nuboard"` or a path to it.
+- **Open several picks together.** Each pick has a checkbox, and the bar at the bottom opens the chosen picks in **Compare side by side**, **Charts**, or **Media** at their picked steps (the new **At picked steps** mode). Compare opens on the scalars every chosen pick shares.
+- **Save a Shortlist direction for everyone.** Flipping "which way is better" on the Shortlist now offers **Save for everyone** and **Reset**, as on Runs and Sweeps.
+
+### Improved
+
+- **One selection bar everywhere.** Every page says **N selected**, puts the main button last and clears with × (or **Done** in Charts and Media). The Shortlist Candidates table gets a select-all checkbox.
+- **Table headers are clearer.** The arrow next to a column name only shows the sort order; "higher is better" or "lower is better" is written under the scalar.
+- **One filter syntax.** Every filter box reads plain words, `/regex/` and `!exclude` the same way. Charts **Filter scalars** and Media **Filter keys** used to treat text as a regular expression; old links and saved views are converted when opened, so they show the same results.
+- **Faster Shortlist.** Finding the shortlist on 30,000 steps takes about 10 ms instead of 1 s.
+- **Charts holds still while you work.** A live run no longer redraws the main chart every few seconds; new points still arrive, and Pause, zoom and pins are respected.
+- Shortlist Picks show their scalars as a name and value table, with a wider **Why** column.
+
+### Fixed
+
+- **The Shortlist could hide a step you had chosen** to compare, and on projects with more than 5,000 candidates it could mark a step as **Best** when it was not.
+- **The pick dialog could preselect a checkpoint saved at a different step.** It now preselects only a checkpoint that recorded its own step; a checkpoint whose step is guessed is marked "guessed" and must be chosen on purpose.
+- **"Which way is better" could differ between pages.** Media and the Charts **Best** card now use the project's saved direction like the other pages. The guess from a scalar's name looks at whole words, so names such as `answer_acc` or `power` are no longer taken for an error rate.
+- **A run resumed after a crash was ranked only on what it logged after resuming.** It is now summarized over all its sessions.
+- **The Charts Best card could name the wrong run** by comparing averaged points; it now compares each run's real last value and leaves out runs hidden in the legend.
+- **The Artifacts page could stay on "Loading"** when a run used the same dataset twice, as a resumed script does.
+- **Timeline could go blank** when runs saved same-named artifact versions in two projects; it now shows the newest 1,500 runs and says so.
+- **The Runs table sorted Result the wrong way** for some scalars; it now sorts best first and re-sorts when you flip the arrow.
+- **A checkpoint kept in another project** now opens in that project, and **Edit pick** in Compare edits the saved pick instead of making a new one.
 
 ## 0.36.1
 
@@ -33,7 +49,7 @@ Ranking in Shortlist Compare, room for more steps side by side, and a comparison
 ## 0.35.0
 
 Saved queries you can manage in one place, the Python code brought to PEP 8
-at 79 columns, and two fixes from an audit. No new dependencies; run folders,
+at 79 columns, and two fixes. No new dependencies; run folders,
 `queries.json` and the public Python API are unchanged.
 
 - **Manage saved queries.** The query bar's **▾** menu has **Manage
@@ -272,7 +288,7 @@ the machine itself and SSH port forwarding.
 
 ## 0.31.0
 
-Fixes from a code audit: resumed runs and their media in an open viewer,
+Fixes for resumed runs and their media in an open viewer,
 `flush()` and values changed right after `add_scalar`, several runs per
 distributed job, SIGTERM, Windows file locks, and a faster viewer with many
 runs or live charts. No breaking changes: run folders written by earlier
