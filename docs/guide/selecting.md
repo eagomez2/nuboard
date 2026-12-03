@@ -33,7 +33,9 @@ Add the scalars that matter under **Better means** (type a filter in the picker 
 to each: **↑** higher is better, **↓** lower is better. The arrow comes from
 the project's saved directions (see
 [Which way is better](viewer.md#which-way-is-better)); a dashed arrow is a guess
-from the name. Clicking it flips it for this view only.
+from the name. Clicking it flips it for this view only; **Save for everyone** then keeps it in the project (when one project is shown), and **Reset** goes back to the project's direction, as on Runs and Sweeps.
+
+In the Candidates table, the words under each scalar's name say which way is better ("higher is better", "lower is better"), and the arrow after a name marks the column the table is sorted by, best first. Click a name to sort by it. The checkbox in the header ticks every step shown, up to the 12 that Compare holds.
 
 The **Candidates** list holds the steps that no other step beats on every scalar at
 once (the Pareto front). A step that another step matches or beats everywhere
@@ -107,7 +109,7 @@ The chosen steps are kept in the URL, so they survive switching tabs and pages a
 with it. The pick is
 saved in the project's `picks.json`, with the scalars' values and directions
 at the time, so it can be committed to git and read later. **Picks** lists
-them; each pick can be edited (pencil) or removed (trash can) with the buttons at the end of its row. To unpick a step, remove its pick there. Tick the checkbox of one or more picks to open them together from the bar at the bottom: **Compare side by side** puts the picked steps in Compare, **Open in Charts** shows their runs, and **Open in Media** shows each run's media at its picked step. Charts and Media open scoped to those runs; **Show all** in the banner at the top leaves the scope.
+them; each pick can be edited (pencil) or removed (trash can) with the buttons at the end of its row. To unpick a step, remove its pick there. Tick the checkbox of one or more picks to open them together from the bar at the bottom: **Compare side by side** puts the picked steps in Compare, **Charts** shows their runs, and **Media** shows each run's media at its picked step; the × clears the selection. Charts and Media open scoped to those runs; **Show all** in the banner at the top leaves the scope.
 
 ## Artifacts at a step
 
