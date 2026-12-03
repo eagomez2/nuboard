@@ -54,7 +54,17 @@
   );
   const agg = $derived(router.get('agg') || app.runs?.query.agg || 'std');
   const hasBaselines = $derived(runs.some((r) => r.baselines?.length));
-  const runKeys = $derived(groupBy ? runs.map((r) => r.key) : runs.slice(0, MAX_LINES).map((r) => r.key));
+  // Kept as a string first: the run list is replaced on every heartbeat of a live run, and an
+  // equal string does not wake the fetches below, so Pause, zoom and pin hold (new points come
+  // through the live `data` event instead)
+  const runKeyList = $derived((groupBy ? runs : runs.slice(0, MAX_LINES)).map((r) => r.key).join(','));
+  const runKeys = $derived(runKeyList ? runKeyList.split(',') : []);
+  const alertKeyList = $derived(
+    runs
+      .slice(0, 200)
+      .map((r) => r.key)
+      .join(','),
+  );
 
   let metricCounts = $state<{ name: string; runs: number }[]>([]);
   const metrics = $derived(metricCounts.map((m) => m.name));
@@ -223,7 +233,7 @@
   // ---- health alerts (stored at compaction, computed live for running runs) ----
   let alerts = $state<{ key: string; name: string; alert: Alert }[]>([]);
   $effect(() => {
-    const keys = runs.slice(0, 200).map((r) => r.key);
+    const keys = alertKeyList ? alertKeyList.split(',') : [];
     void tick;
     if (!keys.length) {
       alerts = [];
