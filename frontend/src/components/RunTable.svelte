@@ -466,7 +466,16 @@
   }
   // the Result column sorts best first: highest first unless lower is better (by the projects'
   // direction, else the guess from the name)
-  const bestFirstDesc = (m: string) => (directionOf(listedProjects, m, true).direction ?? defaultStat(m)) !== 'min';
+  const bestFirstDesc = (m: string, own: string | null = router.get('dir') || null) =>
+    (directionOf(listedProjects, m, true, own).direction ?? defaultStat(m)) !== 'min';
+  // flipping the scalar's arrow keeps a table sorted by Result best first
+  let shownDir: string | null | undefined;
+  $effect(() => {
+    const d = direction.direction ?? defaultStat(metric);
+    if (shownDir !== undefined && d !== shownDir && router.get('sort') === 'result')
+      router.set({ desc: d !== 'min' ? '1' : null });
+    shownDir = d;
+  });
   function sortBy(col: string) {
     const same = router.get('sort') === col;
     router.set({
@@ -542,7 +551,7 @@
           res: null,
           dir: null,
           // a table sorted by Result stays sorted best first for the new scalar
-          ...(router.get('sort') === 'result' ? { desc: bestFirstDesc(m) ? '1' : null } : {}),
+          ...(router.get('sort') === 'result' ? { desc: bestFirstDesc(m, null) ? '1' : null } : {}),
         })}
       onstat={setResult}
     />

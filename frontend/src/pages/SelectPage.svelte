@@ -579,7 +579,16 @@
     const cur = ckptValue(p.checkpoint ? { project: p.project, ...p.checkpoint } : null);
     const options = (run?.checkpoints ?? []).map((c) => ckptOption(c, p.step));
     if (cur && !options.some((o) => o.value === cur))
-      options.unshift({ value: cur, label: `${p.checkpoint!.artifact} v${p.checkpoint!.version ?? '?'}` });
+      options.unshift({
+        value: cur,
+        label: `${p.checkpoint!.artifact} v${p.checkpoint!.version ?? '?'}${
+          p.checkpoint!.project_path && !p.checkpoint!.project
+            ? ` (in ${p.checkpoint!.project_path}, outside this folder)`
+            : p.checkpoint!.project && p.checkpoint!.project !== p.project
+              ? ` (in ${p.checkpoint!.project})`
+              : ''
+        }`,
+      });
     const got = await ask(
       `Edit the pick of ${p.run_name || p.run} at step ${p.step.toLocaleString()}`,
       [
@@ -735,7 +744,13 @@
               <td class="l note">{p.note || '—'}</td>
               <td class="l faint">{fmtDate(p.edited ?? p.created)}</td>
               <td class="l"
-                >{#if p.checkpoint}<button
+                >{#if p.checkpoint?.project_path && !p.checkpoint.project}<span
+                    class="chip"
+                    title="In {p.checkpoint.project_path}, a project outside the folder this viewer shows"
+                    ><Icon name="artifact" size={12} />
+                    {p.checkpoint.artifact} v{p.checkpoint.version ?? '?'}
+                    <span class="faint">· {p.checkpoint.project_path}</span></span
+                  >{:else if p.checkpoint}<button
                     class="chip"
                     onclick={() =>
                       router.go('artifacts', {

@@ -268,6 +268,9 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
 
         if isinstance(path, str) and path.strip() and path != ".":
             checkpoint["project_path"] = PurePosixPath(path).as_posix()
+        elif isinstance(ckpt.get("project"), str) and ckpt["project"]:
+            # only a name no folder was found for (see the picks route)
+            checkpoint["project"] = ckpt["project"]
 
     return {
         "run": run.strip(),

@@ -456,7 +456,7 @@ run.use_artifact("dataset:latest")</pre>
                   <path d="M0,0 L10,5 L0,10 z" class="arrowhead" />
                 </marker>
               </defs>
-              {#each graph.edges as [a, b] (a + b)}
+              {#each graph.edges as [a, b] (`${a}→${b}`)}
                 <path class="edge" d={edgePath(a, b)} marker-end="url(#arrow)" />
               {/each}
               {#each graph.nodes as n (n.id)}

@@ -189,6 +189,11 @@ textarea {
   font: inherit;
   color: inherit;
 }
+/* the shared .faint (in the components layer) would lose to the reset above on these */
+button.faint,
+input.faint {
+  color: var(--faint);
+}
 button {
   cursor: pointer;
 }
