@@ -3100,3 +3100,17 @@ test('shortlist picks are chosen with a checkbox and opened together in Compare 
   await expect(page).toHaveURL(/#\/media\?.*mmode=picked/);
   await expect(page.getByRole('button', { name: 'At picked steps' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('a Runs link sorted by Result keeps its order, and flipping the arrow re-sorts best first', async ({ page }) => {
+  await page.goto('/#/runs?project=vit-ablations&metric=val%2Facc&sort=result');
+  await expect(page.locator('.row').first()).toBeVisible();
+  // asked for ascending (worst accuracy first): kept after everything loads
+  await page.waitForTimeout(1500);
+  expect(page.url()).not.toContain('desc=');
+  await page.getByRole('button', { name: /^Direction of val\/acc/ }).click();
+  // now lower is better: best first is ascending
+  await expect(page).toHaveURL(/dir=min/);
+  expect(page.url()).not.toContain('desc=');
+  await page.getByRole('button', { name: /^Direction of val\/acc/ }).click();
+  await expect(page).toHaveURL(/desc=1/);
+});
