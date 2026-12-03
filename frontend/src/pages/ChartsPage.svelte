@@ -408,16 +408,12 @@
 
   // Regex filter of the All scalars grid (as in TensorBoard), with the shared rule: several terms,
   // `!exclude`; an invalid pattern matches as plain text.
-  const metricFind = $derived(router.get('cfind'));
+  const metricFind = $derived(router.get('cfilter'));
   const metricFilter = $derived(keyFilter(metricFind));
-  // a link or saved view from when this box read its text as a regex: converted once on arrival
-  // (lib/keyfilter.ts fromRegexText), never while typing
-  let metricFindTyped: string | null = null;
+  // a link or saved view from when this box read a regex (`cfind`): converted once (lib/keyfilter.ts)
   $effect(() => {
-    const v = metricFind;
-    if (v === metricFindTyped) return;
-    const c = fromRegexText(v);
-    if (c !== v) router.set({ cfind: c });
+    const legacy = router.get('cfind');
+    if (legacy) router.set({ cfind: null, cfilter: fromRegexText(legacy) || null });
   });
   const shownMetrics = $derived(metricFilter.empty ? metrics : metrics.filter((m) => metricFilter.test(m)));
   // Sections fold like on the Media page; the choice is kept in localStorage per prefix.
@@ -1194,11 +1190,8 @@
         placeholder="Filter scalars (/regex/, !exclude)"
         aria-label="Filter scalars"
         value={metricFind}
-        oninput={(e) => (
-          (metricFindTyped = e.currentTarget.value),
-          router.set({ cfind: e.currentTarget.value || null })
-        )}
-        onkeydown={(e) => e.key === 'Escape' && router.set({ cfind: null })}
+        oninput={(e) => router.set({ cfilter: e.currentTarget.value || null })}
+        onkeydown={(e) => e.key === 'Escape' && router.set({ cfilter: null })}
       />
       {#if metricFind}<span class="faint small">{shownMetrics.length} of {metrics.length}</span>{/if}
       <span class="label">Grid</span>

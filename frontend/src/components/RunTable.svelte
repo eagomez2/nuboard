@@ -734,7 +734,9 @@
       <span class="h">Config</span>
       <button class="h right" onclick={() => sortBy('result')}
         >Result ({resultMode}){arrow('result')}{#if metric}<span class="better"
-            >{bestFirstDesc(metric) ? 'higher' : 'lower'} is better</span
+            >{directionOf(listedProjects, metric, true, router.get('dir') || null).mixed && !router.get('dir')
+              ? 'projects disagree'
+              : `${bestFirstDesc(metric) ? 'higher' : 'lower'} is better`}</span
           >{/if}</button
       >
       <button class="h" onclick={() => sortBy('started')}>Started{arrow('started')}</button>

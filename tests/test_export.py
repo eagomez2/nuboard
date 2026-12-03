@@ -158,7 +158,7 @@ def test_python_method_copies_then_updates_and_keeps_project_files(
 
     assert code == 0
     assert out.splitlines()[0].startswith("Local copy: ")
-    assert out.splitlines()[1] == "method: python"
+    assert out.splitlines()[1].startswith("method: python")
     assert (dest / "proj/runs" / run.name / "run.json").is_file()
     assert (dest / "datasets/artifacts/corpus/v1/files/x.txt").is_file()
     assert not list(dest.rglob(".*export-*"))
@@ -171,7 +171,7 @@ def test_python_method_copies_then_updates_and_keeps_project_files(
     out = capsys.readouterr().out
 
     assert code == 0
-    assert "Keeping 3 project file(s)" in out
+    assert "Keeping 3 file(s) DEST already has" in out
     assert "copied 1 file(s)" in out
     assert (dest / "proj/picks.json").read_text() == '{"picks": ["mine"]}'
     assert (
@@ -392,3 +392,52 @@ def test_unreachable_host_is_an_ssh_failure(root, tmp_path, capsys):
     )
     assert code == export.FAILED
     assert "Could not resolve hostname" in capsys.readouterr().err
+
+
+def test_notes_added_in_dest_survive_a_second_export(root, tmp_path, capsys):
+    dest = tmp_path / "dest"
+    run = run_dir(root, "base")
+    (run / "annotations.json").write_text('{"note": "from source"}')
+    assert (
+        export.main(str(root), str(dest), runs=["base"], method="python") == 0
+    )
+    copy = dest / "proj/runs" / run.name / "annotations.json"
+    assert copy.read_text() == '{"note": "from source"}'
+
+    copy.write_text('{"note": "mine"}')
+    assert (
+        export.main(str(root), str(dest), runs=["base"], method="python") == 0
+    )
+    assert copy.read_text() == '{"note": "mine"}'
+
+
+def test_an_artifact_name_with_dots_never_reaches_outside_source(
+    root, tmp_path
+):
+    # a hand-edited run.json naming ../../ must not copy files next to SOURCE
+    outside = tmp_path / "evil" / "v1"
+    outside.mkdir(parents=True)
+    (outside / "manifest.json").write_text("{}")
+    (outside / "secret.txt").write_text("x")
+    run = run_dir(root, "base")
+    meta = json.loads((run / "run.json").read_text())
+    meta.setdefault("inputs", []).append(
+        {"artifact": "../../../evil", "version": 1}
+    )
+    (run / "run.json").write_text(json.dumps(meta))
+
+    p = export.plan(root, runs=["base"])
+
+    assert not any("evil" in r or r.startswith("..") for r in rels(p))
+    assert any("evil" in n and "not copied" in n for n in p.notes)
+
+
+def test_an_unknown_run_copies_nothing_and_exits_2(root, tmp_path, capsys):
+    dest = tmp_path / "dest"
+    code = export.main(
+        str(root), str(dest), runs=["base", "typo"], method="python"
+    )
+
+    assert code == 2
+    assert "? typo: no such run" in capsys.readouterr().out
+    assert not dest.exists()

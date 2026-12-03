@@ -112,16 +112,12 @@
   function onlyKind(k: MediaKind) {
     router.set({ mkinds: kinds.length === 1 && kinds[0] === k ? null : k });
   }
-  const find = $derived(router.get('mfind'));
+  const find = $derived(router.get('mfilter'));
   const findFilter = $derived(keyFilter(find));
-  // a link or saved view from when this box read its text as a regex: converted once on arrival
-  // (lib/keyfilter.ts fromRegexText), never while typing
-  let findTyped: string | null = null;
+  // a link or saved view from when this box read a regex (`mfind`): converted once (lib/keyfilter.ts)
   $effect(() => {
-    const v = find;
-    if (v === findTyped) return;
-    const c = fromRegexText(v);
-    if (c !== v) router.set({ mfind: c });
+    const legacy = router.get('mfind');
+    if (legacy) router.set({ mfind: null, mfilter: fromRegexText(legacy) || null });
   });
 
   // Keys of the chosen kinds before the filter, for the "N of M" count
@@ -728,8 +724,8 @@
         placeholder="Filter keys (/regex/, !exclude)"
         aria-label="Filter keys"
         value={find}
-        oninput={(e) => ((findTyped = e.currentTarget.value), router.set({ mfind: e.currentTarget.value }))}
-        onkeydown={(e) => e.key === 'Escape' && router.set({ mfind: null })}
+        oninput={(e) => router.set({ mfilter: e.currentTarget.value })}
+        onkeydown={(e) => e.key === 'Escape' && router.set({ mfilter: null })}
       />
       {#if find}<span class="faint small">{byKey.size} of {keyTotal}</span>{/if}
       <div class="seg" role="group" aria-label="Arrange by">

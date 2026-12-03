@@ -80,21 +80,23 @@ describe('the Columns and Files filters', () => {
   });
 });
 
-describe('fromRegexText, for old Charts and Media filters', () => {
-  it('wraps a term that only made sense as a regex', () => {
+describe('fromRegexText, for old Charts and Media filter links', () => {
+  it('wraps each term that uses a regex character, a dot included', () => {
     expect(fromRegexText('^eval/samples$')).toBe('/^eval/samples$/');
     expect(fromRegexText('loss|acc')).toBe('/loss|acc/');
+    expect(fromRegexText('acc.c')).toBe('/acc.c/');
     expect(fromRegexText('val !^train')).toBe('val !/^train/');
   });
-  it('keeps plain text, a dot included, and the new syntax', () => {
-    for (const t of ['', 'acc.c', 'val/acc', '/^val/', '!/x|y/', 'lr=3e-4']) expect(fromRegexText(t)).toBe(t);
+  it('keeps plain words and slashed text', () => {
+    for (const t of ['', 'val/acc', '/^val/', '!/x|y/', 'lr=3e-4']) expect(fromRegexText(t)).toBe(t);
   });
-  it('keeps text that is not a valid regex', () => {
+  it('keeps text that is not a valid regex, as the old box matched it as plain text', () => {
     expect(fromRegexText('acc(')).toBe('acc(');
   });
   it('matches the same keys as the old regex did', () => {
-    const keys = ['eval/samples', 'eval/samples_2', 'train/samples'];
+    const keys = ['eval/samples', 'eval/samples_2', 'train/samples', 'accxc'];
     const f = keyFilter(fromRegexText('^eval/samples$'));
     expect(keys.filter((k) => f.test(k))).toEqual(['eval/samples']);
+    expect(keys.filter((k) => keyFilter(fromRegexText('acc.c')).test(k))).toEqual(['accxc']);
   });
 });

@@ -286,7 +286,7 @@ test('the all-runs PR chart downloads as a PNG and goes to a report', async ({ p
   await expect(off.locator('.nbpr .nbtip').first()).toBeHidden();
   await off.close();
   await page.getByRole('button', { name: 'Open in Media' }).click();
-  await expect(page).toHaveURL(/#\/media.*mfind=/);
+  await expect(page).toHaveURL(/#\/media.*mfilter=/);
 });
 
 test('min/max-step mode shows each run at the min or max of the scalar', async ({ page }) => {
@@ -920,19 +920,26 @@ test('the server refuses a value outside a property', async ({ request }) => {
   expect(await res.text()).toContain('verdict must be one of');
 });
 
-test('all scalars are filtered as every other filter is, old regex links converted, and run tags are pills', async ({ page }) => {
+test('all scalars are filtered as every other filter is, old regex links converted, and run tags are pills', async ({
+  page,
+}) => {
   await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc');
   const box = page.getByRole('textbox', { name: 'Filter scalars' });
   await box.fill('/^val//');
-  await expect(page).toHaveURL(/cfind=%2F%5Eval%2F%2F/);
+  await expect(page).toHaveURL(/cfilter=%2F%5Eval%2F%2F/);
   await expect(page.locator('.sect-head .label')).toHaveText(['val']);
   // plain text is plain, as in every other filter: the dot is a dot, and typing is never rewritten
   await box.fill('acc.c');
   await expect(page.getByText('No scalar matches “acc.c”.')).toBeVisible();
   await expect(box).toHaveValue('acc.c');
+  // the text survives a reload as typed, whatever characters it has
+  await box.fill('acc[0]');
+  await page.reload();
+  await expect(box).toHaveValue('acc[0]');
   // an old link whose filter was a regex is converted once, and shows the same scalars
   await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc&cfind=%5Eval%2F');
   await expect(box).toHaveValue('/^val//');
+  await expect(page).not.toHaveURL(/cfind=/);
   await expect(page.locator('.sect-head .label')).toHaveText(['val']);
   await expect(page.getByRole('switch', { name: 'Ignore outliers' })).toBeVisible();
   await page.goto('/#/runs?project=vit-ablations');
@@ -3125,7 +3132,9 @@ test('a Runs link sorted by Result keeps its order, and flipping the arrow re-so
   await expect(page).toHaveURL(/desc=1/);
 });
 
-test('shortlist arrows: Save and Reset as on Runs, header arrows sort only, a header checkbox selects', async ({ page }) => {
+test('shortlist arrows: Save and Reset as on Runs, header arrows sort only, a header checkbox selects', async ({
+  page,
+}) => {
   await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
   const crit = page.locator('aside.crit');
   await expect(crit.getByRole('button', { name: 'Reset' })).toHaveCount(0);

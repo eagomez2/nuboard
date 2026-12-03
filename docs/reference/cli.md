@@ -178,7 +178,7 @@ Done in 9.8 s: 23 file(s) up to date. View them with: nuboard up /home/me/inspec
 - `rsync` copies only what changed, so running the same command again tops up runs that are still logging. A file cut off part way waits in a hidden `.rsync-partial/` folder and is resumed by the next copy, so DEST never holds a truncated file. It is used for local and network copies, and is required for network copies, on both machines.
 - `python` copies between local folders without rsync (on Windows, mostly). Each file is copied to a hidden temporary file and renamed into place, and files whose size and time match are skipped. The output then reads `method: python (rsync not found)`.
 
-Files of runs and artifact versions in `DEST` are brought up to date. Project files that `DEST` already has (`picks.json`, `views/…`) are never overwritten and are reported as kept. To combine a copy with a folder that has its own picks or views, copy into a new folder and [`merge`](#merge) it.
+Files of runs and artifact versions in `DEST` are brought up to date. Project files that `DEST` already has (`picks.json`, `views/…`), and a run's notes, tags and stars (`annotations.json`), are never overwritten and are reported as kept. To combine a copy with a folder that has its own picks or views, copy into a new folder and [`merge`](#merge) it.
 
 **Before a network copy**, `export` checks over ssh that the remote has `rsync`, and `nuboard` when it reads the runs there, and stops with the name of what is missing on which host.
 
@@ -187,7 +187,7 @@ Files of runs and artifact versions in `DEST` are brought up to date. Project fi
 | Code | Meaning |
 | --- | --- |
 | 0 | done (or nothing to copy, or a dry run) |
-| 2 | usage error: no runs chosen, a bad query, `DEST` inside `SOURCE`, two remote paths |
+| 2 | usage error: no runs chosen, a `--run` that names no run (nothing is copied), a bad query, `DEST` inside `SOURCE`, two remote paths |
 | 3 | a needed program is missing: `rsync` or `ssh` here, or `rsync` or `nuboard` on the remote |
 | 4 | a copy failed: rsync failed (its exit code, what it means and its last error lines are shown; there is no fallback to `python`), ssh could not reach the host, or some files could not be copied with `python` |
 

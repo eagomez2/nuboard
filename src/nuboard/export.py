@@ -181,6 +181,12 @@ def _version_dir(project: Path, name: str, version: int) -> Path | None:
     """The folder of `name:v<version>`, linked or unlinked, or None."""
     from .artifacts import UNLINKED
 
+    parts = Path(name).parts
+
+    # a name from run.json or a manifest: never a way out of the project
+    if not parts or Path(name).is_absolute() or ".." in parts:
+        return None
+
     for base in (project / "artifacts", project / "artifacts" / UNLINKED):
         v = base / name / f"v{version}"
 
@@ -236,10 +242,34 @@ def plan(
     items: dict[str, Item] = {}
     projects: list[Path] = []
     versions: dict[Path, str] = {}
+    # each project's versions by the run that made them, read once
+    made_by: dict[Path, dict[str, list[tuple[Path, str]]]] = {}
+
+    def made(proj: Path) -> dict[str, list[tuple[Path, str]]]:
+        if proj not in made_by:
+            by: dict[str, list[tuple[Path, str]]] = {}
+
+            for _, _, v, _ in _version_folders(proj):
+                m = _fs.read_json(v / "manifest.json", {}) or {}
+                src = m.get("source") or {}
+                label = f"{m.get('name')}:v{m.get('version')}"
+
+                for run in {
+                    m.get("producer_run"),
+                    src.get("run") if isinstance(src, dict) else None,
+                }:
+                    if isinstance(run, str) and run:
+                        by.setdefault(run, []).append((v, label))
+
+            made_by[proj] = by
+
+        return made_by[proj]
 
     def add(path: Path, size: int, kind: str) -> bool:
+        # `..` in a name from a run or manifest must not reach outside SOURCE
+        # (normpath, not resolve: a run's own symlink stays a file of the run)
         try:
-            rel = path.relative_to(base).as_posix()
+            rel = Path(os.path.normpath(path)).relative_to(base).as_posix()
         except ValueError:
             return False
 
@@ -278,7 +308,9 @@ def plan(
                 p.media_left += n
                 continue
 
-            add(f, n, RUN)
+            # notes, tags and stars may be edited in DEST's viewer: kept
+            # there, as project files are
+            add(f, n, PROJECT if f == path / "annotations.json" else RUN)
             size += n
 
         p.runs.append(
@@ -322,15 +354,8 @@ def plan(
 
         # versions made from this run but not recorded in run.json (made in
         # the viewer from its files)
-        for _, _, v, _ in _version_folders(proj):
-            m = _fs.read_json(v / "manifest.json", {}) or {}
-            src = m.get("source") or {}
-
-            if record["id"] in (
-                m.get("producer_run"),
-                src.get("run") if isinstance(src, dict) else None,
-            ):
-                versions.setdefault(v, f"{m.get('name')}:v{m.get('version')}")
+        for v, label in made(proj).get(str(record["id"]), []):
+            versions.setdefault(v, label)
 
     for v, label in versions.items():
         m = _fs.read_json(v / "manifest.json", {}) or {}
@@ -355,6 +380,10 @@ def plan(
                 if not artifacts:
                     p.artifact_left += n
                 elif not add(f, n, ARTIFACT):
+                    p.notes.append(
+                        f"{label} references {ref}, outside {base}: its "
+                        "files are not copied"
+                    )
                     break
         elif ref:
             p.notes.append(
@@ -1028,6 +1057,13 @@ def main(
 
         _say(render(p, detail=dry_run))
 
+        if p.unknown:
+            _say(
+                "Nothing copied: check the run ids or names marked ?, "
+                "or leave them out."
+            )
+            return USAGE
+
     target = None
 
     if dest is not None and dst_host is None:
@@ -1049,7 +1085,8 @@ def main(
 
     if kept:
         _say(
-            f"Keeping {len(kept)} project file(s) DEST already has: "
+            f"Keeping {len(kept)} file(s) DEST already has (project files, "
+            f"run notes): "
             f"{_short_list(kept)}"
         )
 
