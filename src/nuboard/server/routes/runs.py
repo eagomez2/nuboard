@@ -382,9 +382,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
                         except ValueError as exc:
                             return PlainTextResponse(str(exc), 400)
 
-        expect = (
-            body.get("expect") if isinstance(body.get("expect"), dict) else {}
-        )
+        sent = body.get("expect")
+        expect: dict[str, Any] = sent if isinstance(sent, dict) else {}
 
         def change(
             ann: dict[str, Any], expected: Any = None, logged_notes: str = ""

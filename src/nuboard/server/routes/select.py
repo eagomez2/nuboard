@@ -131,7 +131,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         keys: list[str],
         metrics: list[str],
         dirs: list[str],
-        keep: list[str] = (),
+        keep: list[str] | None = None,
     ) -> dict[str, Any]:
         """Score every complete step of the runs in `keys`."""
         coverage = dict.fromkeys(metrics, 0)
@@ -232,7 +232,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         # rows the page has chosen: always sent, whatever the sample keeps
         wanted = np.zeros(0, np.int64)
 
-        if keep and len(off):
+        if keep and len(off):  # rows the page chose
             index = {r["key"]: i for i, r in enumerate(runs)}
             pairs = [
                 (index[k], s)
