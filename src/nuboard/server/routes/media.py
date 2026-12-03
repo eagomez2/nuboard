@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
+import numpy as np
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import (
@@ -22,8 +22,10 @@ from ...reports import (
 from ..common import (
     JSON,
     _byte_range,
+    json_body,
     media_entry,
     query_int,
+    run_keys,
     with_notes,
 )
 from ..context import Context
@@ -50,12 +52,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if path is None:
             return PlainTextResponse("unknown run", 404)
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         item = str(body.get("item") or "")
 
         if not re.fullmatch(r".+@-?\d+", item):
@@ -204,25 +201,20 @@ def routes(ctx: Context) -> list[BaseRoute]:
         highest = request.query_params.get("mode") == "max"
         out: dict[str, dict[str, float]] = {}
 
-        for key in filter(
-            None, request.query_params.get("runs", "").split(",")
-        ):
-            reader = store.reader(key)
+        for key in run_keys(request):
+            reader = store.fresh_reader(key)
 
             if reader is None:
                 continue
 
             steps, _, values = reader.scalars(metric, copy=False)
-            best: tuple[float, int] | None = None
+            ok = np.flatnonzero(np.isfinite(values))
 
-            for st, v in zip(steps.tolist(), values.tolist()):
-                if math.isfinite(v) and (
-                    best is None or (v > best[0] if highest else v < best[0])
-                ):
-                    best = (v, int(st))
-
-            if best is not None:
-                out[key] = {"step": best[1], "value": best[0]}
+            if len(ok):
+                # the first of equal values: the earliest step
+                at = (np.argmax if highest else np.argmin)(values[ok])
+                i = ok[at]
+                out[key] = {"step": int(steps[i]), "value": float(values[i])}
 
         return JSON(
             {

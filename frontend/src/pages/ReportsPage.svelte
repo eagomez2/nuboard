@@ -457,9 +457,6 @@
     display: inline-grid;
     place-items: center;
   }
-  .grow {
-    flex: 1;
-  }
   .side {
     padding: 14px;
     display: flex;
@@ -477,9 +474,6 @@
   }
   .sm {
     height: 30px;
-  }
-  .faint {
-    color: var(--faint);
   }
   .small {
     font-size: 12px;

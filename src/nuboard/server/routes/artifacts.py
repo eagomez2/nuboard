@@ -34,6 +34,7 @@ from ...artifacts import (
 from ...catalog import cache_dir as default_cache_dir
 from ..common import (
     JSON,
+    json_body,
     send_file,
 )
 from ..context import Context
@@ -68,8 +69,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
         """
 
         if request.method == "POST":
-            body = await request.json()
-            action = body.get("action") if isinstance(body, dict) else None
+            body = await json_body(request)
+            action = body.get("action")
 
             if action not in ("start", "resume", "stop"):
                 return JSON(
@@ -179,7 +180,11 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
                     if project is not None:
                         k = (project, ref.get("artifact"), ref.get("version"))
-                        into.setdefault(k, []).append(r["key"])
+                        keys = into.setdefault(k, [])
+
+                        # a run may use (or record) a version twice
+                        if r["key"] not in keys:
+                            keys.append(r["key"])
 
         out = []
         want = request.query_params.get("project")
@@ -369,17 +374,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             )
             return JSON({"error": hint}, status_code=403)
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
-        return (
-            body
-            if isinstance(body, dict)
-            else JSON({"error": "expected an object"}, 400)
-        )
+        return await json_body(request)
 
     async def artifact_check(request: Request) -> Response:
         """Check a path for a new artifact version (JSON body: `path`).

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { HIST_BOX, fmtTick, histScale, histSvg, loadHist, type HistData } from '../lib/hist';
+  import { fmtTally } from '../lib/format';
 
   // Distributions (`add_histogram`) on one chart; hovering shows each one's bin there.
   let {
@@ -42,7 +43,6 @@
     });
     return { v, rows };
   });
-  const fmtCount = (v: number) => (Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1));
 </script>
 
 <div class="hist" bind:clientWidth={width} style="height:{height}px">
@@ -62,7 +62,7 @@
       <span class="mono faint">Value {fmtTick(tip.v)}</span>
       {#each tip.rows as r, i (i)}
         <span class="mono"
-          ><i style="background:{r.s.color}"></i>{r.s.name}: {fmtTick(r.a)} to {fmtTick(r.b)} · {fmtCount(r.n)} ({(
+          ><i style="background:{r.s.color}"></i>{r.s.name}: {fmtTick(r.a)} to {fmtTick(r.b)} · {fmtTally(r.n)} ({(
             r.share * 100
           ).toFixed(1)}%)</span
         >
@@ -78,8 +78,8 @@
         <span class="mono faint"
           >{s.data.mean != null ? `Mean ${fmtTick(s.data.mean)}` : ''}{s.data.std != null
             ? ` · std ${fmtTick(s.data.std)}`
-            : ''}{s.data.mean != null ? ' · ' : ''}n {fmtCount(s.data.count)}{s.data.nonfinite
-            ? ` · ${fmtCount(s.data.nonfinite)} NaN/inf`
+            : ''}{s.data.mean != null ? ' · ' : ''}n {fmtTally(s.data.count)}{s.data.nonfinite
+            ? ` · ${fmtTally(s.data.nonfinite)} NaN/inf`
             : ''}</span
         ></span
       >
@@ -142,8 +142,5 @@
     gap: 2px 12px;
     font-size: 11.5px;
     margin-top: 2px;
-  }
-  .faint {
-    color: var(--faint);
   }
 </style>

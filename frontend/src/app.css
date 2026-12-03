@@ -189,6 +189,11 @@ textarea {
   font: inherit;
   color: inherit;
 }
+/* the shared .faint (in the components layer) would lose to the reset above on these */
+button.faint,
+input.faint {
+  color: var(--faint);
+}
 button {
   cursor: pointer;
 }
@@ -220,6 +225,28 @@ button.btn-primary {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Small utilities shared by the components; a component's own rule wins over these. */
+  .faint {
+    color: var(--faint);
+  }
+  .grow {
+    flex: 1;
+  }
+  .trunc {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* What a page or table shows when it has nothing to show */
+  .empty-state {
+    padding: 40px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .empty-state code {
+    font-family: var(--mono);
   }
   .card {
     background: var(--panel);
@@ -307,6 +334,26 @@ button.btn-primary {
   }
   .selbar .btn-primary {
     margin-left: 4px;
+  }
+  .selbar .hint {
+    color: var(--muted);
+  }
+  .selbar .err {
+    color: var(--err);
+  }
+  /* the progress of a selection's action (drawing charts, zipping files) */
+  .selbar .busybar {
+    width: 180px;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--panel-2);
+    overflow: hidden;
+  }
+  .selbar .busybar > span {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.2s;
   }
   .selpad {
     height: 72px;

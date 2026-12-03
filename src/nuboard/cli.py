@@ -393,7 +393,8 @@ def main(argv: list[str] | None = None) -> None:
     Subcommands: `up` (start the viewer), `demo` (write a demo workspace and
     optionally serve it with a live run), `compact` (write `data.parquet` for
     finished runs), `ls` (list runs, optionally filtered by a query), `rm`
-    (delete runs), `artifact` (add, list and show artifact versions), `merge`
+    (delete runs), `export` (copy chosen runs, locally or over ssh),
+    `artifact` (add, list and show artifact versions), `merge`
     (merge one folder of projects into another), `import-tensorboard` (import
     TensorBoard logs) and `version`.
 
@@ -662,12 +663,119 @@ def main(argv: list[str] | None = None) -> None:
         "(those versions lose them)",
     )
 
+    p = sub.add_parser(
+        "export",
+        help="copy chosen runs with their artifacts and project files, "
+        "locally or over ssh",
+        usage=f"{NAME} export SOURCE [DEST] (-q QUERY | --run ID ...) "
+        "[options] [-- RSYNC_OPTIONS]",
+        description="Copy the runs under SOURCE that match the query and/or "
+        "are named with --run into DEST, with the artifact versions they "
+        "used or produced and their projects' views, reports, picks and "
+        "settings, keeping the folder layout. SOURCE or DEST may be "
+        "host:path, which copies over ssh with rsync. Runs and artifacts "
+        "are brought up to date; project files DEST already has are kept. "
+        "Options after -- go to rsync unchanged.",
+        epilog="exit codes: 0 done, 2 usage error, 3 a needed program "
+        "(rsync, ssh, the remote nuboard) is missing, 4 rsync, ssh or the "
+        "copy failed",
+    )
+    p.add_argument(
+        "source", help="folder of projects or a project, or host:path"
+    )
+    p.add_argument(
+        "dest",
+        nargs="?",
+        default=None,
+        help="folder to copy into, or host:path",
+    )
+    p.add_argument("-q", "--query", default="", help="runs to copy, as in ls")
+    p.add_argument(
+        "--run",
+        action="append",
+        dest="runs",
+        metavar="ID",
+        help="a run id or name; repeat for several",
+    )
+    p.add_argument(
+        "--no-media",
+        action="store_true",
+        help="leave out media packs (images, audio, figures, HTML)",
+    )
+    p.add_argument(
+        "--no-artifacts",
+        action="store_true",
+        help="copy only each artifact version's manifest.json, not its files",
+    )
+    p.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show the runs, sizes and commands; copy nothing",
+    )
+    p.add_argument(
+        "--list",
+        action="store_true",
+        help="print the files to copy, relative to SOURCE, for rsync "
+        "--files-from",
+    )
+    p.add_argument(
+        "-0",
+        "--null",
+        action="store_true",
+        help="with --list, end paths with NUL (for rsync --from0)",
+    )
+    p.add_argument(
+        "--method",
+        choices=["rsync", "python"],
+        default=None,
+        help="how to copy (default: rsync if installed, else python, which "
+        "copies only between local folders)",
+    )
+    p.add_argument(
+        "--remote-cmd",
+        default=NAME,
+        help=f"how to run {NAME} on the remote (default: {NAME}), such as "
+        f"~/venv/bin/{NAME}",
+    )
+    p.add_argument("--list-kinds", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--detail", action="store_true", help=argparse.SUPPRESS)
+
     from . import _artifact_cli
 
     _artifact_cli.add_parser(sub, ENV_PREFIX, DEFAULT_ROOT)
     sub.add_parser("version", help="print the version")
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    rsync_args: list[str] = []
+
+    # `export ... -- <rsync options>`: everything after `--` is rsync's
+    if argv[:1] == ["export"] and "--" in argv:
+        cut = argv.index("--")
+        argv, rsync_args = argv[:cut], argv[cut + 1 :]
+
     args = parser.parse_args(argv)
+
+    if args.cmd == "export":
+        from . import export
+
+        raise SystemExit(
+            export.main(
+                args.source,
+                args.dest,
+                query=args.query,
+                runs=args.runs,
+                media=not args.no_media,
+                artifacts=not args.no_artifacts,
+                dry_run=args.dry_run,
+                as_list=args.list,
+                nul=args.null,
+                kinds=args.list_kinds,
+                detail=args.detail,
+                method=args.method,
+                remote_cmd=args.remote_cmd,
+                rsync_args=rsync_args,
+            )
+        )
 
     if args.cmd == "merge":
         from . import merge

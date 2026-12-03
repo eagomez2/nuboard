@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { regexFilter } from '../lib/keyfilter';
+  import { fromRegexText, keyFilter } from '../lib/keyfilter';
   import { pickMatches } from '../lib/runlabel';
   import ScalarStat from '../components/ScalarStat.svelte';
   import HistChart from '../components/HistChart.svelte';
@@ -13,6 +13,7 @@
   import { chartToPng } from '../lib/snapshot';
   import { defaultMetric, fmtNum, fmtValue } from '../lib/format';
   import { rememberStat, statFor, type Extreme } from '../lib/stat';
+  import { directionOf } from '../lib/directions.svelte';
   import {
     HIST_MIME,
     MEDIA_KINDS,
@@ -25,6 +26,8 @@
     type MediaKind,
   } from '../lib/media';
   import { waveformKit } from '../lib/waveform';
+  import { saveFile } from '../lib/download';
+  import { shownIndex } from '../lib/steps';
   import { prefs, router } from '../lib/router.svelte';
   import { app } from '../lib/state.svelte';
   import { NAME } from '../lib/brand';
@@ -109,8 +112,13 @@
   function onlyKind(k: MediaKind) {
     router.set({ mkinds: kinds.length === 1 && kinds[0] === k ? null : k });
   }
-  const find = $derived(router.get('mfind'));
-  const findFilter = $derived(regexFilter(find));
+  const find = $derived(router.get('mfilter'));
+  const findFilter = $derived(keyFilter(find));
+  // a link or saved view from when this box read a regex (`mfind`): converted once (lib/keyfilter.ts)
+  $effect(() => {
+    const legacy = router.get('mfind');
+    if (legacy) router.set({ mfind: null, mfilter: fromRegexText(legacy) || null });
+  });
 
   // Keys of the chosen kinds before the filter, for the "N of M" count
   const keyTotal = $derived.by(() => {
@@ -292,7 +300,26 @@
   const showEmpty = $derived(router.get('mempty') === '1');
 
   // -- which step -------------------------------------------------------------------
-  const mode = $derived(router.get('mmode', 'latest') as 'latest' | 'step' | 'best');
+  const mode = $derived(router.get('mmode', 'latest') as 'latest' | 'step' | 'best' | 'picked');
+  // `mat`: the step of each run (`key@step,...`), as the Shortlist's Picks open it; mode `picked`
+  // shows each run at its own step
+  const pickedAt = $derived(
+    new Map(
+      router
+        .list('mat')
+        .map((id) => [id.slice(0, id.lastIndexOf('@')), Number(id.slice(id.lastIndexOf('@') + 1))] as const)
+        .filter(([k, n]) => k && Number.isFinite(n)),
+    ),
+  );
+  // runs given more than one picked step: one card each, at the last one listed (the newest pick)
+  const pickedTwice = $derived.by(() => {
+    const seen = new Map<string, number>();
+    for (const id of router.list('mat')) {
+      const k = id.slice(0, id.lastIndexOf('@'));
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+    return [...seen.values()].filter((n) => n > 1).length;
+  });
   const allSteps = $derived(
     [...new Set([...byKey.values()].flatMap((v) => [...v.runs.values()].flatMap((l) => l.map((i) => i.step))))].sort(
       (a, b) => a - b,
@@ -309,7 +336,15 @@
     metricNames.includes(router.get('mmetric')) ? router.get('mmetric') : defaultMetric(metricNames),
   );
   // the step where the scalar is at its min or max (`mdir`, as in older links; see lib/stat.ts)
-  const bestDir = $derived(statFor('media', bestMetric, router.get('mdir'), false) as Extreme);
+  const bestDir = $derived(
+    statFor(
+      'media',
+      bestMetric,
+      router.get('mdir'),
+      false,
+      directionOf([...new Set(runs.map((r) => r.project))], bestMetric).direction ?? undefined,
+    ) as Extreme,
+  );
   function setBestDir(v: Extreme) {
     rememberStat('media', bestMetric, v);
     router.set({ mdir: v });
@@ -329,21 +364,27 @@
       )
       .then((res) => {
         if (asked === bestAsked) best = res.best;
+      })
+      .catch(() => {
+        if (asked === bestAsked) best = {};
       });
   });
   // The item a card shows for the page-wide step (its own slider aside), as MediaCard picks it
   function shownItem(list: MediaItem[], target: number | null, nearest: boolean): MediaItem | null {
-    if (!list.length) return null;
-    if (target === null) return list[list.length - 1];
-    if (nearest) return list.reduce((a, b) => (Math.abs(b.step - target) < Math.abs(a.step - target) ? b : a));
-    let found = list[0];
-    for (const it of list) if (it.step <= target) found = it;
-    return found;
+    return (
+      list[
+        shownIndex(
+          list.map((it) => it.step),
+          target,
+          nearest,
+        )
+      ] ?? null
+    );
   }
   // PR curves or distributions of every run under one key, overlaid on one chart above the cards
   function prOverlay(cards: { run: RunBrief; items: MediaItem[] }[]) {
     return cards.flatMap((c) => {
-      const it = shownItem(c.items, targetFor(c.run.key), mode === 'best');
+      const it = shownItem(c.items, targetFor(c.run.key), mode === 'best' || mode === 'picked');
       return it && it.index !== undefined
         ? [
             {
@@ -360,6 +401,7 @@
   function targetFor(runKey: string): number | null {
     if (mode === 'step') return pickedStep;
     if (mode === 'best') return best[runKey]?.step ?? null;
+    if (mode === 'picked') return pickedAt.get(runKey) ?? null;
     return null;
   }
 
@@ -430,10 +472,7 @@
   async function downloadOverlay(e: MouseEvent, key: string) {
     const png = await overlayPng(e.currentTarget as HTMLElement, key);
     if (!png) return;
-    const a = document.createElement('a');
-    a.href = png;
-    a.download = `${key.replaceAll('/', '_')}-all-runs.png`;
-    a.click();
+    saveFile(png, `${key.replaceAll('/', '_')}-all-runs.png`);
   }
   async function reportOverlay(e: MouseEvent, key: string, curves: { ref: string }[]) {
     const project = router.get('project') ?? runs[0]?.project;
@@ -495,7 +534,7 @@
   const shownPicks = $derived(
     [...(pinned ? [pinned] : []), ...sections].flatMap((s) =>
       s.cards.flatMap((c) => {
-        const it = shownItem(c.items, targetFor(c.run.key), mode === 'best');
+        const it = shownItem(c.items, targetFor(c.run.key), mode === 'best' || mode === 'picked');
         return it && it.index !== undefined ? [{ id: pickId(c.run, it), run: c.run, item: it }] : [];
       }),
     ),
@@ -574,11 +613,10 @@
         zipping = { done: zipping!.done + 1, total, bytes };
       }
       const zip = waveformKit().zipStored(files);
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
-      a.download = `${list[0]?.run.project ?? router.get('project') ?? NAME}-media-${total}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      saveFile(
+        new Blob([zip], { type: 'application/zip' }),
+        `${list[0]?.run.project ?? router.get('project') ?? NAME}-media-${total}.zip`,
+      );
     } catch (e) {
       if (tooBig) zipError = `The files pass ${mb(ZIP_MAX)}: select fewer and download them in parts.`;
       else if (!abort.signal.aborted) zipError = `Could not download: ${e instanceof Error ? e.message : e}`;
@@ -611,9 +649,9 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && ((zoom = null), (zoomAll = null))} />
 
 {#if !runs.length}
-  <div class="card empty">No runs selected. Pick runs on the Runs page and press “Media”.</div>
+  <div class="card empty-state">No runs match the query. Pick a project or loosen the query.</div>
 {:else if loaded && !available.length}
-  <div class="card empty">
+  <div class="card empty-state">
     These runs logged no images, audio, figures, HTML or text. Use <code>run.add_image</code>,
     <code>add_audio</code>, <code>add_figure</code>, <code>add_html</code>
     or <code>add_text</code>.
@@ -683,10 +721,11 @@
       </div>
       <input
         class="input sm find mono"
-        placeholder="Filter keys (regex, !exclude)"
+        placeholder="Filter keys (/regex/, !exclude)"
         aria-label="Filter keys"
         value={find}
-        oninput={(e) => router.set({ mfind: e.currentTarget.value })}
+        oninput={(e) => router.set({ mfilter: e.currentTarget.value })}
+        onkeydown={(e) => e.key === 'Escape' && router.set({ mfilter: null })}
       />
       {#if find}<span class="faint small">{byKey.size} of {keyTotal}</span>{/if}
       <div class="seg" role="group" aria-label="Arrange by">
@@ -717,6 +756,9 @@
         <button aria-pressed={mode === 'latest'} onclick={() => router.set({ mmode: null })}>Latest</button>
         <button aria-pressed={mode === 'step'} onclick={() => router.set({ mmode: 'step' })}>Pick step</button>
         <button aria-pressed={mode === 'best'} onclick={() => router.set({ mmode: 'best' })}>At scalar min/max</button>
+        {#if pickedAt.size}<button aria-pressed={mode === 'picked'} onclick={() => router.set({ mmode: 'picked' })}
+            >At picked steps</button
+          >{/if}
       </div>
       {#if mode === 'step' && allSteps.length}
         <label class="slider">
@@ -741,6 +783,13 @@
           onstat={(s) => setBestDir(s as Extreme)}
         />
         <span class="faint small">each run shows the item logged closest to the step of its {bestDir}</span>
+      {:else if mode === 'picked'}
+        <span class="faint small"
+          >each run shows the item logged closest to its picked step{#if pickedTwice}; {pickedTwice} run{pickedTwice ===
+            1
+              ? ' has'
+              : 's have'} more than one pick, and show{pickedTwice === 1 ? 's' : ''} the newest{/if}</span
+        >
       {/if}
       <span class="spacer"></span>
       <span class="label">Grid</span>
@@ -773,7 +822,7 @@
     {#if showsAudio}
       <div class="row">
         <span class="label">Audio</span>
-        <div class="seg">
+        <div class="seg" role="group" aria-label="Audio player">
           <button aria-pressed={player === 'wave'} onclick={() => setPlayer('wave')}>Waveform</button>
           <button aria-pressed={player === 'simple'} onclick={() => setPlayer('simple')}>Simple</button>
         </div>
@@ -909,7 +958,7 @@
               run={c.run}
               items={c.items}
               target={targetFor(c.run.key)}
-              nearest={mode === 'best'}
+              nearest={mode === 'best' || mode === 'picked'}
               title={c.title}
               tip={c.tip}
               color={seriesVar(runIndex.get(c.run.key) ?? 0)}
@@ -1049,7 +1098,7 @@
                   run={c.run}
                   items={c.items}
                   target={targetFor(c.run.key)}
-                  nearest={mode === 'best'}
+                  nearest={mode === 'best' || mode === 'picked'}
                   title={c.title}
                   tip={c.tip}
                   color={seriesVar(runIndex.get(c.run.key) ?? 0)}
@@ -1074,7 +1123,7 @@
                 run={c.run}
                 items={c.items}
                 target={targetFor(c.run.key)}
-                nearest={mode === 'best'}
+                nearest={mode === 'best' || mode === 'picked'}
                 title={c.title}
                 color={seriesVar(runIndex.get(c.run.key) ?? 0)}
                 {player}
@@ -1111,7 +1160,7 @@
     {#if zipping}
       <span class="zipnote">Downloading {zipping.done} of {zipping.total} · {mb(zipping.bytes)}</span>
       <div
-        class="zipbar"
+        class="busybar"
         role="progressbar"
         aria-label="Download progress"
         aria-valuemin={0}
@@ -1133,14 +1182,14 @@
         title="Tick the item every card shows, in all the sections that match the filter"
         >Select all shown ({shownCount})</button
       >
-      <button class="btn btn-ghost" onclick={clearPicked} disabled={!nPicked}>Clear</button>
       <button class="btn btn-ghost" disabled={!nPicked} onclick={downloadPicked}
         ><Icon name="download" size={15} /> Download {nPicked || ''} as .zip</button
       >
+      <span class="sep" aria-hidden="true"></span>
       <button class="btn btn-primary" disabled={!nPicked} onclick={savePicked}
         ><Icon name="bookmark" size={15} /> Add {nPicked || ''} to report</button
       >
-      <button class="btn btn-ghost" onclick={stopSelecting}>Done</button>
+      <button class="btn btn-ghost" title="Clear the selection and stop selecting" onclick={stopSelecting}>Done</button>
     {/if}
   </div>
 {/if}
@@ -1207,17 +1256,6 @@
 {/if}
 
 <style>
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
-  }
-  .empty code {
-    font-family: var(--mono);
-  }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12px;
   }
@@ -1340,25 +1378,6 @@
   }
   .spacer {
     flex: 1;
-  }
-  .selbar .hint {
-    color: var(--muted);
-  }
-  .selbar .err {
-    color: var(--err);
-  }
-  .zipbar {
-    width: 180px;
-    height: 6px;
-    border-radius: 3px;
-    background: var(--panel-2);
-    overflow: hidden;
-  }
-  .zipbar > span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .zipnote {
     font-variant-numeric: tabular-nums;

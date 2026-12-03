@@ -58,6 +58,29 @@ export function fmtCount(n: number | null | undefined): string {
   return `${+(n / 1e9).toPrecision(3)}B`;
 }
 
+/** A bin or tally count: whole numbers as they are (`1,204`), smoothed ones with one decimal. */
+export function fmtTally(v: number): string {
+  return Number.isInteger(v) ? v.toLocaleString() : v.toFixed(1);
+}
+
+/**
+ * A chart's x value of kind `kind` (`step`, `time`, `relative`, `active` or `metric:<name>`),
+ * as a name and a value: `Step` and `1,200`, a metric's name and its value, or no name for
+ * times and durations. `clockOnly` writes a wall time without its date.
+ */
+export function fmtXParts(kind: string, v: number, kit: ZoneKit, clockOnly = false): { name: string; value: string } {
+  if (kind === 'time') return { name: '', value: fmtTimeIn(kit, v, clockOnly) };
+  if (kind === 'relative' || kind === 'active') return { name: '', value: fmtDuration(v) };
+  if (kind.startsWith('metric:')) return { name: kind.slice(7), value: fmtNum(v) };
+  return { name: 'Step', value: Math.round(v).toLocaleString() };
+}
+
+/** A chart's x value as one string: `Step 1,200`, `tokens 1.2M`, a time or a duration. */
+export function fmtXValue(kind: string, v: number, kit: ZoneKit): string {
+  const { name, value } = fmtXParts(kind, v, kit);
+  return name ? `${name} ${value}` : value;
+}
+
 export function fmtAgo(t: number | null | undefined, now = Date.now() / 1000, run?: RunZoneInfo | null): string {
   if (!t) return '—';
   const d = now - t;
@@ -131,8 +154,18 @@ export type Extreme = 'min' | 'max';
  * losses, errors or durations, Max for everything else. Only a first guess: a wrong one is a
  * click away, and never hides anything.
  */
+// Words of a scalar's name that say lower is better; a word may also end in one of LOWER_END
+// (`logloss`, `runtime`). Only whole words count, so `answer_acc` or `power` are not a `wer`.
+const LOWER = new Set(['err', 'errors', 'perplexity', 'ppl', 'mse', 'mae', 'rmse', 'wer', 'cer', 'nll', 'regret']);
+const LOWER_END = /(loss|losses|error|time|latency)$/;
+
+/** Min when the name says lower is better (a loss, an error rate, a time), else max: a guess. */
 export function defaultStat(metric: string): Extreme {
-  return /loss|error|err\b|perplexity|ppl|mse|mae|rmse|wer|cer|nll|regret|time|latency/i.test(metric) ? 'min' : 'max';
+  const words = metric
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+|(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])/);
+  return words.some((w) => LOWER.has(w) || LOWER_END.test(w)) ? 'min' : 'max';
 }
 
 /** The metric to show first: a training loss if there is one. */

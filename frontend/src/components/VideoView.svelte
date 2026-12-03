@@ -115,9 +115,6 @@
     padding: 0 6px;
     font-size: 11px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .cap {
     font-size: 12.5px;
     margin-top: 4px;

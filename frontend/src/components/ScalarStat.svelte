@@ -15,6 +15,7 @@
     stat,
     onmetric,
     onstat,
+    ondir,
     projects,
     allowLast = true,
     none,
@@ -26,6 +27,8 @@
     stat: Stat;
     onmetric: (m: string) => void;
     onstat: (s: Stat) => void;
+    /** Called when the direction arrow is clicked, with the new direction. */
+    ondir?: (next: 'min' | 'max') => void;
     /** Projects whose direction the arrow shows; no arrow without them. */
     projects?: string[];
     allowLast?: boolean;
@@ -45,7 +48,7 @@
 
 <span class="scalarstat" class:small={size === 'sm'}>
   <ScalarPicker {metrics} value={metric} onpick={onmetric} {none} {disabled} {size} />
-  {#if projects && metric}<DirectionButton {projects} name={metric} />{/if}
+  {#if projects && metric}<DirectionButton {projects} name={metric} onflip={ondir} />{/if}
   {#if metric}
     <span class="seg" role="group" aria-label="Statistic">
       {#each choices as c (c)}

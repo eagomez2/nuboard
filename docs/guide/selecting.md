@@ -107,7 +107,7 @@ The chosen steps are kept in the URL, so they survive switching tabs and pages a
 with it. The pick is
 saved in the project's `picks.json`, with the scalars' values and directions
 at the time, so it can be committed to git and read later. **Picks** lists
-them; each pick can be opened in Charts (chart icon), edited (pencil) or removed (trash can) with the buttons at the end of its row. To unpick a step, remove its pick there.
+them; each pick can be edited (pencil) or removed (trash can) with the buttons at the end of its row. To unpick a step, remove its pick there. Tick the checkbox of one or more picks to open them together from the bar at the bottom: **Compare side by side** puts the picked steps in Compare, **Open in Charts** shows their runs, and **Open in Media** shows each run's media at its picked step. Charts and Media open scoped to those runs; **Show all** in the banner at the top leaves the scope.
 
 ## Artifacts at a step
 

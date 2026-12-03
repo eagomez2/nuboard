@@ -456,7 +456,7 @@ run.use_artifact("dataset:latest")</pre>
                   <path d="M0,0 L10,5 L0,10 z" class="arrowhead" />
                 </marker>
               </defs>
-              {#each graph.edges as [a, b] (a + b)}
+              {#each graph.edges as [a, b] (`${a}→${b}`)}
                 <path class="edge" d={edgePath(a, b)} marker-end="url(#arrow)" />
               {/each}
               {#each graph.nodes as n (n.id)}
@@ -696,10 +696,6 @@ run.use_artifact("dataset:latest")</pre>
   /* Long names shrink with an ellipsis (full text in the title attribute); values never do. */
   .trunc {
     display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .keep {
     flex: none;
@@ -753,9 +749,6 @@ run.use_artifact("dataset:latest")</pre>
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .faint {
-    color: var(--faint);
   }
   .main {
     display: flex;

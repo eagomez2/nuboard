@@ -7,7 +7,7 @@
   import { addSnapshotToReport } from '../lib/reports.svelte';
   import { svgToPng } from '../lib/snapshot';
   import { defaultMetric, fmtAxis, fmtNum, fmtValue } from '../lib/format';
-  import { rememberStat, statFor, type Stat } from '../lib/stat';
+  import { defaultStat, rememberStat, statFor, type Stat } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
   import ScalarStat from '../components/ScalarStat.svelte';
   import { prefs, router } from '../lib/router.svelte';
@@ -51,12 +51,12 @@
   // Min, Max or Last of each run's history (see lib/stat.ts), ranked by the scalar's direction
   // (lib/directions.svelte.ts): ↓ lower is better ranks the lowest values first, ↑ the highest. It is
   // saved in the project; when the runs shown are from projects that disagree, the view's own
-  // choice (`dir` in the URL) decides, and the highest rank first until one is picked.
+  // choice (`dir` in the URL) decides, and the guess from the name until one is picked.
   const shownProjects = $derived([...new Set(runs.map((r) => r.project))].sort());
   const direction = $derived(directionOf(shownProjects, metric, true, router.get('dir')));
-  const top = $derived(direction.direction ?? 'max');
+  const top = $derived(direction.direction ?? defaultStat(metric));
   const lower = $derived(top === 'min');
-  const stat = $derived(statFor('sweeps', metric, router.get('stat'), true, direction.direction ?? undefined));
+  const stat = $derived(statFor('sweeps', metric, router.get('stat'), true, top));
   // Max of a lower-is-better scalar (or Min of a higher-is-better one) ranks by each run's worst:
   // the smallest loss spike, the shallowest accuracy dip. Said so in the label.
   const worstCase = $derived(stat !== 'last' && stat !== top);
@@ -375,7 +375,7 @@
   </div>
 
   {#if !runs.length || !metric}
-    <div class="empty">No runs with scalars to compare. Pick a project or loosen the query.</div>
+    <div class="empty-state">No runs with scalars to compare. Pick a project or loosen the query.</div>
   {:else}
     <ParamPicker
       {infos}
@@ -747,16 +747,9 @@
     flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
   }
-  .grow {
-    flex: 1;
-  }
   /* Long names shrink with an ellipsis (full text in the title attribute); values never do. */
   .trunc {
     display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .keep {
     flex: none;
@@ -778,9 +771,6 @@
     color: var(--muted);
     font-size: 13px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .fullvalue {
     margin: 8px 14px 0;
     padding: 8px 10px;
@@ -790,9 +780,6 @@
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
-  }
-  .fvhead .grow {
-    flex: 1;
   }
   .fullvalue pre {
     margin: 6px 0 0;
@@ -870,11 +857,6 @@
     font-size: 12.5px;
     margin: 0;
     padding: 4px 14px 14px;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
   }
   .grid {
     display: grid;

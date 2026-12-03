@@ -357,9 +357,6 @@
     gap: 8px;
     margin-top: 12px;
   }
-  .grow {
-    flex: 1;
-  }
   .err {
     color: var(--err);
     font-size: 13px;

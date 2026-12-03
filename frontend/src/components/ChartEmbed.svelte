@@ -4,7 +4,7 @@
   import { chartsParams, decodeSpec } from '../lib/chartspec';
   import { seriesColor } from '../lib/colors';
   import { chartZone } from '../lib/chartzone';
-  import { fmtDuration, fmtNum, fmtTimeIn } from '../lib/format';
+  import { fmtNum, fmtXValue } from '../lib/format';
   import { router } from '../lib/router.svelte';
   import { app } from '../lib/state.svelte';
 
@@ -56,13 +56,7 @@
   let at = $state<{ x: number; y: number; w: number } | null>(null);
   // largest on top, as in the Charts page's small charts
   const rows = $derived([...values].sort((a, b) => b.value - a.value));
-  function fmtX(x: number): string {
-    const kind = s?.x ?? 'step';
-    if (kind === 'time') return fmtTimeIn(chartZone(data).kit, x);
-    if (kind === 'relative' || kind === 'active') return fmtDuration(x);
-    if (kind.startsWith('metric:')) return `${kind.slice(7)} ${fmtNum(x)}`;
-    return `Step ${Math.round(x).toLocaleString()}`;
-  }
+  const fmtX = (x: number) => fmtXValue(s?.x ?? 'step', x, chartZone(data).kit);
   function track(e: PointerEvent) {
     if (pinned) return;
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -206,20 +200,12 @@
     border-radius: 50%;
     flex: none;
   }
-  .trunc {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   img {
     max-width: 100%;
     border-radius: 8px;
   }
   figcaption {
     font-size: 13px;
-  }
-  .faint {
-    color: var(--faint);
   }
   .missing {
     padding: 20px;

@@ -65,15 +65,12 @@ means the same thing on every page:
 | --- | --- | --- |
 | Runs page filter, Hypotheses run pickers | a run's name, id, status, project, tags (`seeds` or `#seeds`) and notes | |
 | Scalar pickers (the scalar menus on Runs, Sweeps, Media, Hypotheses, Shortlist, and the focused chart's scalar menu on Charts) | the scalar's name | ↑ ↓ and Enter pick, Esc closes |
-| Charts **Filter scalars** | the scalar's name | each word is a regular expression |
+| Charts **Filter scalars** | the scalar's name | |
 | Charts legend filter | a series' label, its runs' names and their settings, such as `lr=3e-4` | |
-| Media **Filter keys** | the media key | each word is a regular expression |
+| Media **Filter keys** | the media key | |
 | Compare **All settings**, Sweeps **Parameters** | the setting's key | in Compare, **.\*** and **Values** buttons (see [Run details and compare](#run-details-and-compare)) |
 
-In **Filter scalars** and **Filter keys** each word is already a regular
-expression without slashes, as in TensorBoard: `^train/`, `loss|acc`,
-`confusion|per_class !eval`. While the text is not a valid expression yet, it
-matches as plain text, so typing never empties the page.
+**Filter scalars** and **Filter keys** once read each word as a regular expression without slashes. A link or saved view from then (its URL has `cfind` or `mfind`) is converted when opened: each word that uses a regular expression character is put in slashes (`^train/` becomes `/^train//`), so it shows the same scalars or keys.
 
 ## Runs page
 
@@ -421,10 +418,7 @@ them to see all).
   off (`names=0`). **Grid** sets the charts per row (fit to width, or 1
   to 6) and the rows per section (1 to 6, or all); a section with more charts
   gets a pager. Both are remembered and kept in the URL (`ccols`, `crows`).
-  **Filter scalars** takes regular expressions (as in TensorBoard, case
-  insensitive; `loss|acc`, `^train/`), and `!word` leaves scalars out
-  (`acc !per_class`; see [Filter boxes](#filter-boxes)). It shows only the
-  matching charts and is kept in the URL as `cfind`. The run's own scalars come last and start
+  **Filter scalars** matches words, `/regex/` (`/^train\//`, `/loss|acc/`) and `!word` to leave scalars out (`acc !per_class`; see [Filter boxes](#filter-boxes)). It shows only the matching charts and is kept in the URL as `cfilter`. The run's own scalars come last and start
   folded: **system** (system metrics) and then **timing** ([timers](../api/timer.md),
   drawn with durations such as `1.2 s` or `3m 05s` on the y axis and in the
   inspector, lower being better). Runs that renamed these prefixes with
@@ -565,9 +559,7 @@ be scrolled through its steps while the others stay put.
 - **Kinds**: the chips below (Images, Audio, Video, Figures, Tables, Point clouds, HTML, Text) show or
   hide a kind of media; double-click one to show only that kind. The number
   on each chip counts its keys.
-- **Filter keys**: regular expressions on the keys, such as `^eval/` or
-  `confusion|per_class`, and `!word` to leave keys out (`eval !pr`; see
-  [Filter boxes](#filter-boxes)). While it is set, the count next to it shows how many
+- **Filter keys**: words or `/regex/` on the keys, such as `eval/` or `/confusion|per_class/`, and `!word` to leave keys out (`eval !pr`; see [Filter boxes](#filter-boxes)). While it is set, the count next to it shows how many
   keys match, and keys that do not match are hidden.
 - **By key / by run / by regex**: a section per key with a card per run
   (default), a section per run with a card per key, or a section per text that
@@ -608,7 +600,7 @@ bar and **Cancel**, and **Add N to report** adds them to a report together
 item as logged, named `<run>-<key>-<step>`; a waveform figure goes in as its
 WAV and an overlay as a PNG. It stops past 1 GB: select fewer and download them
 in parts. The whole view is kept in
-the URL (`mkinds`, `mfind`, `mby`, `mrx`, `mpin`, `mmode`, `mstep`, `mmetric`,
+the URL (`mkinds`, `mfilter`, `mby`, `mrx`, `mpin`, `mmode`, `mstep`, `mmetric`,
 `mdir`, `mcols`, `mrows`), so a shared link shows the same grid.
 
 ### By regex

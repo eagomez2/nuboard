@@ -177,9 +177,6 @@
   .tip.left {
     transform: translateX(calc(-100% - 10px));
   }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 11.5px;
   }

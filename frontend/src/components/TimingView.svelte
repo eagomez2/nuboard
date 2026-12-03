@@ -16,6 +16,7 @@
   import { fmtCount, fmtSeconds } from '../lib/format';
   import { router } from '../lib/router.svelte';
   import { app } from '../lib/state.svelte';
+  import { nearestIndex } from '../lib/steps';
 
   let { detail }: { detail: RunDetail } = $props();
   const key = $derived(detail.run.key);
@@ -127,18 +128,7 @@
     const band = up && up !== down ? `${up}${down}Z` : '';
     return { line, band, sy };
   }
-  function nearest(s: TimingSeries, step: number): number {
-    let best = -1;
-    let gap = Infinity;
-    for (let i = 0; i < s.x.length; i++) {
-      const d = Math.abs(s.x[i] - step);
-      if (d < gap) {
-        gap = d;
-        best = i;
-      }
-    }
-    return best;
-  }
+  const nearest = (s: TimingSeries, step: number) => nearestIndex(s.x, step);
   let hover = $state<{ row: string; step: number; value: number | null; lo: number | null; hi: number | null } | null>(
     null,
   );
@@ -441,7 +431,9 @@
             {@const p = sparkPaths(summary.waiting.series)}
             <tr class="extra">
               <td class="name"
-                ><div class="name-in"><span class="chev"></span><span class="sw hatch"></span>waiting for other ranks</div></td
+                ><div class="name-in">
+                  <span class="chev"></span><span class="sw hatch"></span>waiting for other ranks
+                </div></td
               >
               <td class="num"></td>
               <td class="num">{fmtSeconds(summary.waiting.mean)}</td>
@@ -469,7 +461,9 @@
           {#if summary.untimed}
             <tr class="extra">
               <td class="name" title="Wall time when no timer was running"
-                ><div class="name-in"><span class="chev"></span><span class="sw empty"></span>not under a timer</div></td
+                ><div class="name-in">
+                  <span class="chev"></span><span class="sw empty"></span>not under a timer
+                </div></td
               >
               <td class="num"></td>
               <td class="num">{fmtSeconds(summary.untimed.mean)}</td>

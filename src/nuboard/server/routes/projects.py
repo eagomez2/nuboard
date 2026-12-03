@@ -6,7 +6,6 @@ from typing import Any
 
 from starlette.requests import Request
 from starlette.responses import (
-    PlainTextResponse,
     Response,
 )
 from starlette.routing import BaseRoute, Route
@@ -40,6 +39,7 @@ from ..common import (
     JSON,
     _flat_config,
     _read_only,
+    json_body,
 )
 from ..context import Context
 from ..data import path_inside
@@ -86,12 +86,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         collections.
         """
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         name = str(body.get("name") or "").strip()
 
         if not name:
@@ -250,15 +245,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if read_only_hypotheses:
             return _read_only("hypotheses")
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
-
-        if not isinstance(body, dict):
-            return JSON({"error": "expected a JSON object"}, status_code=400)
+        body = await json_body(request)
 
         pdir = project_dir(str(body.get("project") or ""))
 
@@ -354,12 +341,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         name.
         """
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
@@ -425,14 +407,8 @@ def routes(ctx: Context) -> list[BaseRoute]:
         limits below.
         """
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         items = read_queries()
-        body = body if isinstance(body, dict) else {}
         add = body.get("add")
 
         def checked(entry: object) -> dict[str, str] | str:
@@ -517,12 +493,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def fields_save(request: Request) -> Response:
         """Replace a project's property definitions (`project`, `fields`)."""
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
@@ -543,12 +514,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def pins_save(request: Request) -> Response:
         """Pin or unpin a project file (`project`, and `add` or `remove`)."""
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
@@ -602,12 +568,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 status_code=403,
             )
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
@@ -652,12 +613,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
     async def sweep_settings_save(request: Request) -> Response:
         """Save the Sweeps hide rules of a project (`project`, `hide`)."""
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:

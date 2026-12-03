@@ -419,7 +419,11 @@ def test_artifacts_of_a_project_without_runs(client, tmp_path):
 
     with nb.init("llm", run_name="train", capture_env=False) as run:
         run.use_artifact("datasets/corpus")
+        # used again (as a resumed script does): one input, one consumer
+        run.use_artifact("datasets/corpus")
         run.add_scalar({"loss": 1.0}, step=0)
+
+    assert len(json.loads((run.path / "run.json").read_text())["inputs"]) == 1
 
     with nb.init("vision", run_name="other", capture_env=False) as run:
         run.add_scalar({"loss": 1.0}, step=0)

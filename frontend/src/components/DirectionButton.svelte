@@ -19,7 +19,18 @@
    * overwritten: the save is refused and the new direction shown. Started with `--read-only-directions`,
    * the viewer offers no Save.
    */
-  let { projects, name, fallback }: { projects: string[]; name: string; fallback?: Extreme } = $props();
+  let {
+    projects,
+    name,
+    fallback,
+    onflip,
+  }: {
+    projects: string[];
+    name: string;
+    fallback?: Extreme;
+    /** Called with the new direction when the arrow is clicked (not when it changes otherwise). */
+    onflip?: (next: Extreme) => void;
+  } = $props();
 
   const view = $derived(router.get('dir'));
   const own = $derived.by(() => {
@@ -36,6 +47,13 @@
     const next: Extreme = direction.direction === 'max' ? 'min' : 'max';
     // back to what the project says: nothing left to save
     router.set({ dir: own.set && next === own.direction ? null : next });
+    onflip?.(next);
+  }
+  function reset() {
+    const before = direction.direction;
+    router.set({ dir: null });
+    // the project's direction differs: as for a click on the arrow
+    if (own.direction && own.direction !== before) onflip?.(own.direction);
   }
   async function save() {
     if (!saveTo || !direction.direction) return;
@@ -71,9 +89,7 @@
       onclick={save}>Save for everyone</button
     >
   {/if}
-  <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={() => router.set({ dir: null })}
-    >Reset</button
-  >
+  <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={reset}>Reset</button>
 {/if}
 {#if error}<span class="err">{error}</span>{/if}
 

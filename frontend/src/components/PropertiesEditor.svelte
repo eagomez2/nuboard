@@ -369,9 +369,6 @@
   .sm {
     height: 30px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12px;
   }

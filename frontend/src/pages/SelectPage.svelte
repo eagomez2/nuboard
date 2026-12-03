@@ -5,15 +5,16 @@
   import { api, type SavedPick, type StepCheckpoint, type StepRows, type StepsResult } from '../lib/api';
   import { seriesVar } from '../lib/colors';
   import { ask, confirmAction, notice } from '../lib/dialog.svelte';
-  import { directionOf } from '../lib/directions.svelte';
+  import { canSaveDirections, directionOf, setDirection } from '../lib/directions.svelte';
   import { FullScreen } from '../lib/fullscreen.svelte';
-  import { fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
+  import { defaultStat, fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
   import { onLive } from '../lib/live';
   import { addSnapshotToReport } from '../lib/reports.svelte';
   import { prefs, router } from '../lib/router.svelte';
   import { bestIndex, better, edge2d, niceTicks, padded, rankByPlace, rankOf, rowId, type Dir } from '../lib/selection';
   import { svgToPng } from '../lib/snapshot';
   import { app } from '../lib/state.svelte';
+  import { nearestIndex } from '../lib/steps';
 
   // The Shortlist page: which run at which step to take forward, when runs win on different scalars.
   // A row is a run at a step where every chosen scalar was logged; the shortlist holds the rows no
@@ -36,8 +37,8 @@
   const metrics = $derived(router.list('m'));
   const overrides = $derived(router.get('dirs').split(','));
   const dirInfo = $derived(metrics.map((m, i) => directionOf(projects, m, true, overrides[i] || null)));
-  // projects that disagree, with no choice made here: higher is better until one is picked
-  const dirs = $derived(dirInfo.map((g): Dir => g.direction ?? 'max'));
+  // projects that disagree, with no choice made here: the guess from the name until one is picked
+  const dirs = $derived(dirInfo.map((g, i): Dir => g.direction ?? defaultStat(metrics[i])));
 
   function setMetrics(list: string[], own: string[]) {
     router.set({ m: list.length ? list.join(',') : null, dirs: own.some(Boolean) ? own.join(',') : null });
@@ -66,6 +67,32 @@
     setMetrics(metrics, own);
   }
   const arrow = (d: Dir) => (d === 'min' ? '↓' : '↑');
+  // this view's own direction of scalar i, kept for everyone in the one project shown (as DirectionButton)
+  const saveTo = $derived(projects.length === 1 ? projects[0] : null);
+  let dirError = $state('');
+  let dirSaving = $state(false);
+  async function saveDir(i: number) {
+    if (!saveTo) return;
+    const m = metrics[i];
+    const saved = directionOf(projects, m, false);
+    dirError = '';
+    dirSaving = true;
+    try {
+      await setDirection(saveTo, m, dirs[i], saved.set ? saved.direction : null);
+      const own = ownDirs();
+      own[metrics.indexOf(m)] = '';
+      setMetrics(metrics, own);
+    } catch (e) {
+      dirError = `Not saved: ${(e as Error).message}`;
+    } finally {
+      dirSaving = false;
+    }
+  }
+  function resetDir(i: number) {
+    const own = ownDirs();
+    own[i] = '';
+    setMetrics(metrics, own);
+  }
 
   // Scalars to suggest before any is chosen: evaluation ones first
   const suggestions = $derived(
@@ -79,9 +106,11 @@
   let result = $state<StepsResult | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
-  const query = $derived(JSON.stringify([runKeys, metrics, dirs]));
+  // rows the server must always send: the chosen ones it may otherwise leave out of its sample
+  let keepAsk = $state<string[]>(router.list('rows'));
+  const query = $derived(JSON.stringify([runKeys, metrics, dirs, keepAsk]));
   $effect(() => {
-    const [keys, ms, ds] = JSON.parse(query) as [string[], string[], Dir[]];
+    const [keys, ms, ds, keep] = JSON.parse(query) as [string[], string[], Dir[], string[]];
     void app.runs?.version; // again when runs change
     if (!keys.length || !ms.length) {
       result = null;
@@ -90,7 +119,7 @@
     const ctrl = new AbortController();
     loading = true;
     api
-      .steps(keys, ms, ds, ctrl.signal)
+      .steps(keys, ms, ds, ctrl.signal, keep)
       .then((r) => {
         result = r;
         error = null;
@@ -151,6 +180,12 @@
   // chosen steps the table cannot show now: their run is filtered out, or they lack a chosen scalar.
   // They stay in the URL and come back when that changes.
   const hiddenChosen = $derived(data ? chosen.filter((id) => !byId.has(id)) : []);
+  // ask once more for chosen rows the answer left out (a step off the shortlist may not be in
+  // the sample of other steps); one still missing then is truly not there
+  $effect(() => {
+    const miss = hiddenChosen.filter((id) => !keepAsk.includes(id));
+    if (miss.length) keepAsk = [...keepAsk, ...miss].slice(-50);
+  });
   // The chosen steps are also kept per set of projects in this browser, so opening the Shortlist
   // from a link without them (or a new tab) brings the last comparison back.
   const COMPARE_KEY = 'nuboard-compare-rows:';
@@ -191,15 +226,46 @@
     return [...front].sort((a, b) => sign * (a.values[k] - b.values[k]));
   });
   let showAll = $state(false);
+  // the header checkbox: every step on screen, as many as Compare takes
+  const shownIds = $derived((showAll ? sorted : sorted.slice(0, SHOWN)).map((r) => r.id).slice(0, MAX_COMPARE));
+  const allChosen = $derived(shownIds.length > 0 && shownIds.every((id) => chosen.includes(id)));
+  const someChosen = $derived(!allChosen && shownIds.some((id) => chosen.includes(id)));
+  function chooseShown() {
+    const next = allChosen
+      ? chosen.filter((id) => !shownIds.includes(id))
+      : [...new Set([...chosen, ...shownIds])].slice(-MAX_COMPARE);
+    router.set({ rows: next.length ? next.join(',') : null });
+  }
 
   // checkpoints that go with a row, and the nearest ones of its run when none does
   const checkpointsAt = (r: StepRows): StepCheckpoint[] => runOf(r).checkpoints.filter((c) => c.row === r.step);
   function nearest(r: StepRows): StepCheckpoint | null {
-    const list = runOf(r).checkpoints.filter((c) => c.step !== null);
-    if (!list.length) return null;
-    return list.reduce((a, b) => (Math.abs(b.step! - r.step) < Math.abs(a.step! - r.step) ? b : a));
+    const list = runOf(r)
+      .checkpoints.filter((c) => c.step !== null)
+      .sort((a, b) => a.step! - b.step!);
+    return (
+      list[
+        nearestIndex(
+          list.map((c) => c.step!),
+          r.step,
+        )
+      ] ?? null
+    );
   }
   const ckptLabel = (c: StepCheckpoint) => `${c.artifact} v${c.version ?? '?'}`;
+  // a checkpoint as a choice for a pick at `step`: its own step when another, and whether it was guessed
+  type PickCheckpoint = NonNullable<SavedPick['checkpoint']>;
+  // a pick's checkpoint as a choice's value, and back ('' is none)
+  const ckptValue = (c: PickCheckpoint | null) => (c ? JSON.stringify([c.project ?? null, c.artifact, c.version]) : '');
+  function ckptFrom(value: string): PickCheckpoint | null {
+    if (!value) return null;
+    const [project, artifact, version] = JSON.parse(value) as [string | null, string, number | null];
+    return { artifact, version, ...(project ? { project } : {}) };
+  }
+  const ckptOption = (c: StepCheckpoint, step: number) => ({
+    value: ckptValue({ project: c.project, artifact: c.artifact, version: c.version }),
+    label: `${ckptLabel(c)}${c.step === null ? ' (step unknown)' : c.step !== step ? ` (step ${c.step.toLocaleString()}${c.exact ? '' : ', guessed'})` : c.exact ? '' : ' (step guessed from when it was saved)'}`,
+  });
   const openCheckpoint = (c: StepCheckpoint) =>
     router.go('artifacts', { art: `${c.project}|${c.artifact}|${c.version}`, cmp: null, tab: null });
 
@@ -443,16 +509,12 @@
   // the width of the label column: dragged on its edge, kept per viewer; names shorten to fit it
   const LABEL_KEY = 'nuboard-compare-label-width';
   const LABEL_W = 230;
-  let labelW = $state(Number(globalThis.localStorage?.getItem(LABEL_KEY)) || LABEL_W);
+  let labelW = $state(Number(prefs.get(LABEL_KEY, LABEL_W)) || LABEL_W);
   const labelChars = $derived(Math.max(12, Math.floor((labelW - 48) / 7.6)));
   const fitW = $derived(Math.min(900, Math.max(LABEL_W, 60 + 7.6 * Math.max(0, ...metrics.map((m) => m.length)))));
   function setLabelW(w: number) {
     labelW = Math.round(Math.min(900, Math.max(160, w)));
-    try {
-      localStorage.setItem(LABEL_KEY, String(labelW));
-    } catch {
-      /* private mode: the width lasts for this page only */
-    }
+    prefs.set(LABEL_KEY, labelW);
   }
   function dragLabel(e: PointerEvent) {
     const el = e.currentTarget as HTMLElement;
@@ -499,10 +561,7 @@
     const run = runOf(r);
     const own = checkpointsAt(r);
     const near = own.length ? null : nearest(r);
-    const options = [...own, ...(near ? [near] : [])].map((c) => ({
-      value: `${c.artifact}\n${c.version}`,
-      label: `${ckptLabel(c)}${c.step !== null && c.step !== r.step ? ` (step ${c.step.toLocaleString()})` : ''}`,
-    }));
+    const options = [...own, ...(near ? [near] : [])].map((c) => ckptOption(c, r.step));
     const existing = shownPicks.find((p) => p.key === r.key && p.step === r.step);
     const fields = [
       {
@@ -515,7 +574,14 @@
             {
               label: 'Artifact to go with it',
               options: [...options, { value: '', label: 'None' }],
-              value: options[0].value,
+              // a checkpoint of another step is offered, never chosen for you
+              // only a checkpoint that said it is of this step is chosen for you
+              value: own.some((c) => c.exact)
+                ? ckptOption(
+                    own.find((c) => c.exact)!,
+                    r.step,
+                  ).value
+                : '',
             },
           ]
         : []),
@@ -526,7 +592,7 @@
       confirm: existing ? 'Save pick' : 'Pick step',
     });
     if (!got) return;
-    const [artifact, version] = (got[1] ?? '').split('\n');
+    const checkpoint = ckptFrom(got[1] ?? '');
     try {
       await api.savePick(run.project, {
         id: existing?.id,
@@ -536,19 +602,105 @@
         note: got[0],
         metrics: Object.fromEntries(metrics.map((m, k) => [m, r.values[k]])),
         directions: Object.fromEntries(metrics.map((m, k) => [m, dirs[k]])),
-        checkpoint: artifact ? { artifact, version: version ? Number(version) : null } : null,
+        checkpoint,
       });
       await loadPicks();
     } catch (e) {
-      await notice('The pick was not saved', (e as Error).message);
+      await notice('Not saved', (e as Error).message);
     }
   }
+  // Edit a pick's note and artifact; the scalars and directions it was picked with are kept
   async function editNote(p: SavedPick) {
-    const got = await ask('Why this step', [{ label: 'Note', value: p.note }], { confirm: 'Save' });
+    const run = data?.runs.find((x) => x.key === p.key);
+    // a checkpoint outside this folder gets a value of its own, never one of the run's options
+    const c0 = p.checkpoint;
+    const cur = ckptValue(
+      c0 ? { ...c0, project: c0.project ?? (c0.project_path ? `@${c0.project_path}` : p.project) } : null,
+    );
+    const options = (run?.checkpoints ?? []).map((c) => ckptOption(c, p.step));
+    if (cur && !options.some((o) => o.value === cur))
+      options.unshift({
+        value: cur,
+        label: `${p.checkpoint!.artifact} v${p.checkpoint!.version ?? '?'}${
+          p.checkpoint!.project_path && !p.checkpoint!.project
+            ? ` (in ${p.checkpoint!.project_path}, outside this folder)`
+            : p.checkpoint!.project && p.checkpoint!.project !== p.project
+              ? ` (in ${p.checkpoint!.project})`
+              : ''
+        }`,
+      });
+    const got = await ask(
+      `Edit the pick of ${p.run_name || p.run} at step ${p.step.toLocaleString()}`,
+      [
+        { label: 'Why this step', value: p.note },
+        ...(options.length
+          ? [{ label: 'Artifact to go with it', options: [...options, { value: '', label: 'None' }], value: cur }]
+          : []),
+      ],
+      { confirm: 'Save' },
+    );
     if (got === null) return;
-    await api.savePick(p.project, { ...p, note: got[0] }).catch((e) => notice('Not saved', e.message));
+    await api
+      .savePick(p.project, {
+        ...p,
+        note: got[0],
+        // unchanged: as saved (a checkpoint elsewhere keeps its path)
+        checkpoint: !options.length || got[1] === cur ? p.checkpoint : ckptFrom(got[1] ?? ''),
+      })
+      .catch((e) => notice('Not saved', e.message));
     await loadPicks();
   }
+  // ---- picks chosen to open together (Picks tab) ----
+  const pickId = (p: SavedPick) => `${p.project}|${p.id}`;
+  let pickSel = $state<string[]>([]);
+  const pickSet = $derived(new Set(pickSel));
+  const chosenPicks = $derived(shownPicks.filter((p) => pickSet.has(pickId(p))));
+  const openable = $derived(chosenPicks.filter((p) => p.key));
+  function togglePick(p: SavedPick) {
+    const id = pickId(p);
+    pickSel = pickSel.includes(id) ? pickSel.filter((x) => x !== id) : [...pickSel, id];
+  }
+  const allPicked = $derived(shownPicks.length > 0 && shownPicks.every((p) => pickSet.has(pickId(p))));
+  const somePicked = $derived(!allPicked && shownPicks.some((p) => pickSet.has(pickId(p))));
+  // The scalars the chosen picks share, in the order of the first, with their directions: every
+  // pick logged them at its step, so none is left out of Compare. With none shared, all of them.
+  // At most as many as the Shortlist scores at once.
+  const MAX_SCALARS = 12;
+  function pickScalars(list: SavedPick[]): [string[], Dir[]] {
+    const all: string[] = [];
+    for (const p of list) for (const m of Object.keys(p.metrics)) if (!all.includes(m)) all.push(m);
+    const shared = all.filter((m) => list.every((p) => m in p.metrics));
+    const ms = (shared.length ? shared : all).slice(0, MAX_SCALARS);
+    const dirOf = (m: string) =>
+      (list.find((p) => p.directions[m])?.directions[m] as Dir | undefined) ?? defaultStat(m);
+    return [ms, ms.map(dirOf)];
+  }
+  function comparePicks() {
+    const [ms, ds] = pickScalars(openable);
+    router.set({
+      pane: 'compare',
+      rows: openable
+        .map((p) => rowId(p.key!, p.step))
+        .slice(-MAX_COMPARE)
+        .join(','),
+      m: ms.join(',') || null,
+      dirs: ds.join(',') || null,
+    });
+  }
+  function chartPicks() {
+    const keys = [...new Set(openable.map((p) => p.key!))];
+    router.go('charts', { sel: keys.join(','), metric: pickScalars(openable)[0][0] ?? null, tab: null });
+  }
+  function mediaPicks() {
+    const keys = [...new Set(openable.map((p) => p.key!))];
+    router.go('media', {
+      sel: keys.join(','),
+      mmode: 'picked',
+      mat: openable.map((p) => rowId(p.key!, p.step)).join(','),
+      tab: null,
+    });
+  }
+
   async function removePick(p: SavedPick) {
     if (
       !(await confirmAction('Remove this pick?', `${p.run_name || p.run} at step ${p.step.toLocaleString()}`, {
@@ -565,7 +717,7 @@
 <svelte:window bind:innerHeight />
 
 <div class="toolbar">
-  <div class="seg" aria-label="Shortlist page view">
+  <div class="seg" role="group" aria-label="Shortlist page view">
     <button aria-pressed={tab === 'shortlist'} onclick={() => router.set({ pane: null })}
       >Candidates{#if data}<span class="count">{data.front_count}</span>{/if}</button
     >
@@ -587,14 +739,30 @@
       <table>
         <thead
           ><tr
-            ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Artifact</th><th
-              class="l">Why</th
-            ><th class="l">When</th><th></th></tr
+            ><th class="ck"
+              ><input
+                type="checkbox"
+                aria-label="Choose every pick"
+                checked={allPicked}
+                indeterminate={somePicked}
+                onchange={() => (pickSel = allPicked ? [] : shownPicks.map(pickId))}
+              /></th
+            ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Why</th><th
+              class="l">When</th
+            ><th class="l">Artifact</th><th></th></tr
           ></thead
         >
         <tbody>
           {#each [...shownPicks].reverse() as p (p.project + p.id)}
-            <tr>
+            <tr class:chosen={pickSet.has(pickId(p))}>
+              <td class="ck"
+                ><input
+                  type="checkbox"
+                  aria-label="Choose the pick of {p.run_name || p.run} at step {p.step}"
+                  checked={pickSet.has(pickId(p))}
+                  onchange={() => togglePick(p)}
+                /></td
+              >
               <td class="l"
                 ><span class="flag"><Icon name="flag" size={13} /></span>
                 <span class="mono">{p.run_name || p.run}</span>
@@ -602,34 +770,38 @@
                 {#if !p.key}<span class="chip chip-warn sm">run not found</span>{/if}</td
               >
               <td class="mono">{p.step.toLocaleString()}</td>
-              <td class="l mono small kvs"
-                >{#each Object.entries(p.metrics) as [m, v] (m)}<span class="kv" title={m}
-                    >{tailName(m, 30)} {p.directions[m] ? arrow(p.directions[m]) : ''} <b>{fmtNum(v)}</b></span
-                  >{/each}</td
+              <td class="l kvs"
+                ><table class="kvt">
+                  <tbody>
+                    {#each Object.entries(p.metrics) as [m, v] (m)}<tr
+                        ><td class="mono k" title={m}
+                          >{tailName(m, 44)} {p.directions[m] ? arrow(p.directions[m]) : ''}</td
+                        ><td class="mono v"><b>{fmtNum(v)}</b></td></tr
+                      >{/each}
+                  </tbody>
+                </table></td
               >
+              <td class="l note">{p.note || '—'}</td>
+              <td class="l faint">{fmtDate(p.edited ?? p.created)}</td>
               <td class="l"
-                >{#if p.checkpoint}<button
+                >{#if p.checkpoint?.project_path && !p.checkpoint.project}<span
+                    class="chip"
+                    title="In {p.checkpoint.project_path}, a project outside the folder this viewer shows"
+                    ><Icon name="artifact" size={12} />
+                    {p.checkpoint.artifact} v{p.checkpoint.version ?? '?'}
+                    <span class="faint">· {p.checkpoint.project_path}</span></span
+                  >{:else if p.checkpoint}<button
                     class="chip"
                     onclick={() =>
                       router.go('artifacts', {
-                        art: `${p.project}|${p.checkpoint!.artifact}|${p.checkpoint!.version}`,
+                        art: `${p.checkpoint!.project ?? p.project}|${p.checkpoint!.artifact}|${p.checkpoint!.version}`,
                         cmp: null,
                         tab: null,
                       })}
                     ><Icon name="artifact" size={12} /> {p.checkpoint.artifact} v{p.checkpoint.version ?? '?'}</button
                   >{:else}<span class="faint">None</span>{/if}</td
               >
-              <td class="l note">{p.note || '—'}</td>
-              <td class="l faint">{fmtDate(p.edited ?? p.created)}</td>
               <td class="actions">
-                {#if p.key}<button
-                    class="btn btn-ghost sm icon-btn"
-                    title="Open this run in Charts"
-                    aria-label="Open {p.run_name || p.run} in Charts"
-                    onclick={() =>
-                      router.go('charts', { sel: p.key!, metric: Object.keys(p.metrics)[0] ?? null, tab: null })}
-                    ><Icon name="charts" size={14} /></button
-                  >{/if}
                 <button
                   class="btn btn-ghost sm icon-btn"
                   title="Edit the note and artifact"
@@ -649,6 +821,38 @@
       </table>
     {/if}
   </div>
+  {#if chosenPicks.length}
+    <div class="selpad" aria-hidden="true"></div>
+    <div class="selbar" role="toolbar" aria-label="Chosen picks">
+      <span class="selcount">{chosenPicks.length} pick{chosenPicks.length === 1 ? '' : 's'} selected</span>
+      <span class="sep" aria-hidden="true"></span>
+      <button
+        class="btn btn-ghost"
+        disabled={!openable.length}
+        title="Show only these runs in Charts"
+        onclick={chartPicks}><Icon name="charts" size={15} /> Charts</button
+      >
+      <button
+        class="btn btn-ghost"
+        disabled={!openable.length}
+        title="Show only these runs in Media, each at its picked step"
+        onclick={mediaPicks}><Icon name="media" size={15} /> Media</button
+      >
+      <span class="sep" aria-hidden="true"></span>
+      <button
+        class="btn btn-primary"
+        disabled={!openable.length}
+        title="Compare these runs at their picked steps, on the scalars they were picked with"
+        onclick={comparePicks}><Icon name="compare" size={15} /> Compare side by side</button
+      >
+      <button
+        class="btn btn-ghost icon"
+        title="Clear selection"
+        aria-label="Clear selection"
+        onclick={() => (pickSel = [])}><Icon name="x" size={16} /></button
+      >
+    </div>
+  {/if}
 {:else if tab !== 'compare'}
   <div class="body">
     <aside class="card crit">
@@ -669,18 +873,36 @@
             class:guess={!g.set && !overrides[i]}
             class:mixed={!!g.mixed && !overrides[i]}
             title={g.mixed && !overrides[i]
-              ? `The projects shown disagree on ${m}. Click to choose for this view.`
+              ? `The projects shown disagree on ${m}; ranked as ${dirs[i] === 'min' ? 'lower' : 'higher'} is better (a guess from the name) until you choose. Click to choose for this view.`
               : `${dirs[i] === 'min' ? 'Lower' : 'Higher'} is better${g.set ? '' : ' (a guess from the name)'}. Click to flip it for this view.`}
             aria-label="Direction of {m}: {dirs[i]}"
             onclick={() => flip(i)}>{g.mixed && !overrides[i] ? '↕' : arrow(dirs[i])}</button
           >
           <button class="x" aria-label="Remove {m}" onclick={() => removeMetric(m)}><Icon name="x" size={13} /></button>
+          {#if overrides[i]}
+            <div class="mact">
+              {#if saveTo && canSaveDirections()}
+                <button
+                  class="btn btn-ghost sm"
+                  disabled={dirSaving}
+                  title="Keep {dirs[i] === 'min'
+                    ? '↓ lower'
+                    : '↑ higher'} is better for {m} in {saveTo}, for everyone viewing it"
+                  onclick={() => saveDir(i)}>Save for everyone</button
+                >
+              {/if}
+              <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={() => resetDir(i)}
+                >Reset</button
+              >
+            </div>
+          {/if}
         </div>
       {/each}
+      {#if dirError}<p class="err small">{dirError}</p>{/if}
       <ScalarPicker
         metrics={allMetrics.filter((m) => !metrics.includes(m))}
         value=""
-        label={metrics.length ? 'Add a scalar' : 'Choose a scalar'}
+        label="Add a scalar"
         onpick={addMetric}
         onpickall={addMetrics}
       />
@@ -921,14 +1143,26 @@
               <table>
                 <thead>
                   <tr>
-                    <th></th><th class="l">Run</th><th>Step</th>
+                    <th class="ck"
+                      ><input
+                        type="checkbox"
+                        aria-label="Select every shown step, up to {MAX_COMPARE}"
+                        title="Select every shown step, up to {MAX_COMPARE}"
+                        checked={allChosen}
+                        indeterminate={someChosen}
+                        onchange={chooseShown}
+                      /></th
+                    ><th class="l">Run</th><th>Step</th>
                     {#each metrics as m, k (m)}
                       <th
                         ><button
                           class="sort mono"
                           class:on={sortBy === m}
                           onclick={() => router.set({ order: m })}
-                          title={m}>{tailName(m, 26)} {arrow(dirs[k])}</button
+                          title="{m}: sort best first"
+                          >{tailName(m, 26)}{#if sortBy === m}&nbsp;{dirs[k] === 'min' ? '↑' : '↓'}{/if}<span
+                            class="better">{dirs[k] === 'min' ? 'lower' : 'higher'} is better</span
+                          ></button
                         ></th
                       >
                     {/each}
@@ -964,7 +1198,9 @@
                             title={c.exact
                               ? `Made at step ${c.step}`
                               : `Made after step ${c.step}: its step was not recorded`}
-                            onclick={() => openCheckpoint(c)}><Icon name="artifact" size={11} /> {ckptLabel(c)}</button
+                            onclick={() => openCheckpoint(c)}
+                            ><Icon name="artifact" size={11} />
+                            {ckptLabel(c)}{#if !c.exact}<span class="faint"> · guessed</span>{/if}</button
                           >
                         {:else}
                           <span
@@ -998,7 +1234,10 @@
               >
             {/if}
             {#if data.front_count > front.length}
-              <p class="faint small pad">The first {front.length} by {metrics[0]} are listed.</p>
+              <p class="faint small pad">
+                {front.length.toLocaleString()} are listed: the best by {metrics[0]}, with the best of every scalar and
+                the chosen steps.
+              </p>
             {/if}
           {/if}
           {#if data.unranked.length}
@@ -1035,15 +1274,15 @@
   {#if tab !== 'compare' && chosen.length}
     <div class="selpad" aria-hidden="true"></div>
     <div class="selbar" role="toolbar" aria-label="Chosen steps">
-      <span class="selcount">{compared.length} step{compared.length === 1 ? '' : 's'} chosen</span>
+      <span class="selcount">{compared.length} step{compared.length === 1 ? '' : 's'} selected</span>
       <span class="sep" aria-hidden="true"></span>
       <button class="btn btn-primary" onclick={() => router.set({ pane: 'compare' })}
         ><Icon name="compare" size={15} /> Compare side by side</button
       >
       <button
         class="btn btn-ghost icon"
-        title="Clear the chosen steps"
-        aria-label="Clear"
+        title="Clear selection"
+        aria-label="Clear selection"
         onclick={() => router.set({ rows: null })}><Icon name="x" size={16} /></button
       >
     </div>
@@ -1246,8 +1485,12 @@
         {@const near = ck.length ? null : nearest(r)}
         <div class="cks">
           {#each ck as c (c.artifact + c.version)}
-            <button class="chip ck" onclick={() => openCheckpoint(c)}
-              ><Icon name="artifact" size={11} /> {ckptLabel(c)}</button
+            <button
+              class="chip ck"
+              title={c.exact ? `Made at step ${c.step}` : `Made after step ${c.step}: its step was not recorded`}
+              onclick={() => openCheckpoint(c)}
+              ><Icon name="artifact" size={11} />
+              {ckptLabel(c)}{#if !c.exact}<span class="faint"> · step guessed</span>{/if}</button
             >
           {:else}
             <span
@@ -1263,8 +1506,14 @@
       {#each cols as i (compared[i].id)}
         {@const r = compared[i]}
         <div class="last">
-          <button class="btn" class:picked={pickedIds.has(r.id)} onclick={() => pickRow(r)}
-            ><Icon name="flag" size={14} /> {pickedIds.has(r.id) ? 'Edit pick' : 'Pick this step'}</button
+          <button
+            class="btn"
+            class:picked={pickedIds.has(r.id)}
+            onclick={() => {
+              // editing keeps the scalars and the artifact the pick was saved with
+              const p = shownPicks.find((x) => x.key === r.key && x.step === r.step);
+              void (p ? editNote(p) : pickRow(r));
+            }}><Icon name="flag" size={14} /> {pickedIds.has(r.id) ? 'Edit pick' : 'Pick this step'}</button
           >
         </div>
       {/each}
@@ -1299,20 +1548,8 @@
   .hint {
     font-size: 13px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12.5px;
-  }
-  .grow {
-    flex: 1;
-  }
-  .trunc {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .label .sub,
   .sub {
@@ -1347,12 +1584,23 @@
   }
   .mrow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 6px 6px 10px;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--panel-2);
+  }
+  .mact {
+    flex-basis: 100%;
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+    margin-top: -2px;
+  }
+  .mact .sm {
+    font-size: 12px;
   }
   .mname {
     flex: 1;
@@ -1660,7 +1908,9 @@
   }
   td.note {
     white-space: normal;
-    max-width: 40ch;
+    min-width: 24ch;
+    max-width: 70ch;
+    width: 40%;
     color: var(--muted);
   }
   .sum {
@@ -1692,14 +1942,25 @@
     height: 28px;
     width: 30px;
   }
-  /* many scalars wrap inside their cell, so the row's buttons stay in view */
+  /* the scalars of a pick as a small name | value table */
   td.kvs {
-    white-space: normal;
+    vertical-align: top;
   }
-  .kv {
-    display: inline-block;
-    white-space: nowrap;
-    margin-right: 12px;
+  .kvt {
+    width: auto;
+    font-size: 12px;
+  }
+  .kvt td {
+    padding: 1px 0;
+    border: 0;
+  }
+  .kvt td.k {
+    text-align: left;
+    color: var(--muted);
+    padding-right: 16px;
+  }
+  .kvt td.v {
+    text-align: right;
   }
   .flag {
     display: inline-flex;
@@ -1709,6 +1970,12 @@
   }
   tr.chosen td {
     background: var(--accent-soft);
+  }
+  th.ck,
+  td.ck {
+    width: 28px;
+    padding-right: 0;
+    text-align: left;
   }
   tr.picked td {
     background: var(--warn-bg);
@@ -1728,6 +1995,17 @@
   }
   .sort.on {
     color: var(--accent);
+  }
+  /* which way is better, under the scalar: the arrow after the name is the sort order only */
+  .sort .better {
+    display: block;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--faint);
+  }
+  .err {
+    color: var(--err);
   }
   .chip.ck {
     height: 22px;

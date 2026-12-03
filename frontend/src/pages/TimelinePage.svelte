@@ -71,12 +71,13 @@
       .catch(() => (artifacts = []));
   });
 
+  const started = $derived(app.visibleRuns().filter((r) => r.started));
+  // the newest MAX_ROWS runs, laid out by project, then start
   const runs = $derived(
-    app
-      .visibleRuns()
-      .filter((r) => r.started)
-      .sort((a, b) => a.project.localeCompare(b.project) || (a.started ?? 0) - (b.started ?? 0))
-      .slice(0, MAX_ROWS),
+    [...started]
+      .sort((a, b) => (b.started ?? 0) - (a.started ?? 0))
+      .slice(0, MAX_ROWS)
+      .sort((a, b) => a.project.localeCompare(b.project) || (a.started ?? 0) - (b.started ?? 0)),
   );
   const endOf = (r: RunBrief) =>
     r.ended ?? (r.status === 'running' ? now : (r.heartbeat ?? (r.started ?? 0) + (r.duration ?? 0)));
@@ -294,7 +295,9 @@
 <div class="card panel" class:full={fs.on} bind:this={fs.el}>
   <div class="toolbar">
     <span class="muted">
-      {runs.length} runs · up to {stats.peak} at once · {fmtDuration(stats.total)} of run time
+      {runs.length < started.length
+        ? `the newest ${runs.length.toLocaleString()} of ${started.length.toLocaleString()}`
+        : runs.length} runs · up to {stats.peak} at once · {fmtDuration(stats.total)} of run time
     </span>
     {#if timeZone.pref !== LOCAL}<span
         class="faint small axiszone"
@@ -342,7 +345,7 @@
   </div>
 
   {#if !runs.length}
-    <div class="empty">No runs to show. Adjust the query or pick a project.</div>
+    <div class="empty-state">No runs to show. Adjust the query or pick a project.</div>
   {:else}
     <div class="wrap" bind:clientWidth={width}>
       <svg
@@ -418,11 +421,11 @@
                 <circle class="alertdot" cx={x0 - 6} cy={y + ROW / 2} r="3" />
               {/if}
             </g>
-            {#each made.get(r.key) ?? [] as a (`${a.name}:${a.version}`)}
+            {#each made.get(r.key) ?? [] as a (`${a.project}|${a.name}|${a.version}`)}
               {@const ax = xOf(Math.min(Math.max(a.manifest.created ?? endOf(r), r.started ?? 0), endOf(r)))}
               <g class="art">
                 <rect x={ax - 4} y={y + ROW / 2 - 4} width="8" height="8" transform="rotate(45 {ax} {y + ROW / 2})" />
-                <title>{a.name}:v{a.version}</title>
+                <title>{a.project !== r.project ? `${a.project}/` : ''}{a.name}:v{a.version}</title>
               </g>
             {/each}
           {/if}
@@ -486,9 +489,6 @@
     flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
   }
-  .grow {
-    flex: 1;
-  }
   .seg .nav {
     font-size: 16px;
     line-height: 1;
@@ -498,9 +498,6 @@
   }
   .muted {
     color: var(--muted);
-  }
-  .faint {
-    color: var(--faint);
   }
   .wrap {
     width: 100%;
@@ -581,11 +578,6 @@
     font-size: 12.5px;
     margin: 0;
     padding: 10px 14px 14px;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
   }
   .tip {
     position: fixed;

@@ -83,7 +83,7 @@
     class="input trigger"
     {disabled}
     aria-label={label}
-    aria-haspopup="listbox"
+    aria-haspopup="dialog"
     aria-expanded={open}
     onclick={toggle}
   >
@@ -94,7 +94,7 @@
     >
   </button>
   {#if open}
-    <div class="pop card">
+    <div class="pop card" role="dialog" aria-label="Pick a run">
       <input
         class="input sm"
         bind:this={box}

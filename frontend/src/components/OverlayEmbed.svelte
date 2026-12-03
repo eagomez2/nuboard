@@ -30,7 +30,7 @@
 
   function open() {
     if (!overlay || !project) return;
-    router.go('media', { project, mfind: `^${overlay.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` });
+    router.go('media', { project, mfilter: `/^${overlay.key.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}$/` });
   }
 </script>
 

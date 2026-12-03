@@ -656,9 +656,6 @@
   .path {
     overflow-wrap: anywhere;
   }
-  .faint {
-    color: var(--faint);
-  }
   .choices {
     display: grid;
     grid-template-columns: 1fr 1fr;

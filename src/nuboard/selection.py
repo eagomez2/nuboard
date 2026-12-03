@@ -25,7 +25,7 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import numpy as np
@@ -108,6 +108,10 @@ def pareto_mask(values: np.ndarray, directions: Sequence[str]) -> np.ndarray:
     sign = np.array([1.0 if d == "min" else -1.0 for d in directions])
     # lower is better in every column
     x = np.asarray(values, dtype=np.float64) * sign
+
+    if x.shape[1] <= 2:
+        return _front_2d(x)
+
     # A row can only be beaten by one before it in this order, so one pass
     # suffices; rows beaten by a row off the front are beaten by a front row
     # too, so only the front is kept to compare.
@@ -118,13 +122,48 @@ def pareto_mask(values: np.ndarray, directions: Sequence[str]) -> np.ndarray:
 
     for start in range(0, n, _CHUNK):
         c = xs[start : start + _CHUNK]
-        rivals = np.concatenate([front, c])
-        le = np.all(rivals[None, :, :] <= c[:, None, :], axis=2)
-        lt = np.any(rivals[None, :, :] < c[:, None, :], axis=2)
-        beaten = np.any(np.logical_and(le, lt), axis=1)
-        keep[start : start + len(c)] = ~beaten
-        front = np.concatenate([front, c[~beaten]])
+        # first against the front so far (cheap), then the survivors among
+        # themselves
+        alive = np.flatnonzero(~_beaten(front, c))
+        alive = alive[~_beaten(c[alive], c[alive])]
+        keep[start + alive] = True
+        front = np.concatenate([front, c[alive]])
 
+    out = np.zeros(n, dtype=bool)
+    out[order] = keep
+    return out
+
+
+def _beaten(rivals: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """Return which of `rows` some row of `rivals` beats (lower is better)."""
+
+    if not len(rivals) or not len(rows):
+        return np.zeros(len(rows), dtype=bool)
+
+    le = np.all(rivals[None, :, :] <= rows[:, None, :], axis=2)
+    lt = np.any(rivals[None, :, :] < rows[:, None, :], axis=2)
+    return np.any(np.logical_and(le, lt), axis=1)
+
+
+def _front_2d(x: np.ndarray) -> np.ndarray:
+    """`pareto_mask` for one or two columns, lower better, by one sort.
+
+    A row is on the front when it has the lowest second value among the rows
+    with its first value, and that value is below every row with a lower first
+    value.
+    """
+
+    if x.shape[1] == 1:
+        return x[:, 0] == x[:, 0].min()
+
+    n = len(x)
+    order = np.lexsort((x[:, 1], x[:, 0]))
+    xs = x[order]
+    _, start = np.unique(xs[:, 0], return_index=True)
+    low = np.minimum.reduceat(xs[:, 1], start)
+    before = np.concatenate([[np.inf], np.minimum.accumulate(low)[:-1]])
+    group = np.repeat(np.arange(len(start)), np.diff(np.append(start, n)))
+    keep = (xs[:, 1] < before[group]) & (xs[:, 1] == low[group])
     out = np.zeros(n, dtype=bool)
     out[order] = keep
     return out
@@ -221,6 +260,17 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
             "artifact": ckpt["artifact"],
             "version": version if isinstance(version, int) else None,
         }
+
+        # an artifact kept in another project says where that project is,
+        # relative to this one (as a run's outputs do), so the file does not
+        # depend on the folder the viewer was opened on
+        path = ckpt.get("project_path")
+
+        if isinstance(path, str) and path.strip() and path != ".":
+            checkpoint["project_path"] = PurePosixPath(path).as_posix()
+        elif isinstance(ckpt.get("project"), str) and ckpt["project"]:
+            # only a name no folder was found for (see the picks route)
+            checkpoint["project"] = ckpt["project"]
 
     return {
         "run": run.strip(),

@@ -32,10 +32,4 @@
     background: var(--accent-soft);
     font-size: 13.5px;
   }
-  .grow {
-    flex: 1;
-  }
-  .faint {
-    color: var(--faint);
-  }
 </style>
