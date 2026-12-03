@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Charts holds still while you work.** A live run's heartbeat no longer redraws the main chart and refetches its alerts and scalar list; new points still arrive, and Pause, zoom and pin are respected (#129).
 - **Faster Shortlist, fresher Media best step, clean errors.** The shortlist of two scalars is found by one sort instead of comparing every pair (about 1 s down to 10 ms on 30,000 steps). Media's **At scalar min/max** reads a live run's latest values. A request body that is not a JSON object gets a 400 instead of a server error (#127).
 - **Which way is better is read the same everywhere.** Media's **At scalar min/max** and the Charts **Best** card start on the project's saved direction, like the Shortlist, Runs and Sweeps. When the projects shown disagree, the Shortlist ranks by the guess from the name until you choose, not always "higher is better". The guess now looks at whole words of the name, so `answer_acc` or `power` are no longer taken for a word error rate (#125).
 - **Picks get the right checkpoint.** A checkpoint saved without `step=` now has its step guessed from every scalar the run logged, not only the ones chosen, so one saved before its evaluation is no longer put at the previous step. Guessed steps are marked wherever a checkpoint is offered, the pick dialog no longer preselects a checkpoint of another step, and the pencil on a pick changes its artifact as well as its note (#123).
