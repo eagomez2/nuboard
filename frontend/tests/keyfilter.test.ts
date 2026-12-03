@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasFilterSyntax, keyFilter, splitMarked } from '../src/lib/keyfilter';
+import { fromRegexText, hasFilterSyntax, keyFilter, splitMarked } from '../src/lib/keyfilter';
 
 const keys = [
   'config.optim.lr',
@@ -77,5 +77,24 @@ describe('the Columns and Files filters', () => {
     expect(show('config !seed')).toEqual(['config.optim.lr']);
     expect(show('/^(metric|field):/')).toEqual(['metric:val/loss', 'field:verdict']);
     expect(show('  ')).toEqual(cols);
+  });
+});
+
+describe('fromRegexText, for old Charts and Media filters', () => {
+  it('wraps a term that only made sense as a regex', () => {
+    expect(fromRegexText('^eval/samples$')).toBe('/^eval/samples$/');
+    expect(fromRegexText('loss|acc')).toBe('/loss|acc/');
+    expect(fromRegexText('val !^train')).toBe('val !/^train/');
+  });
+  it('keeps plain text, a dot included, and the new syntax', () => {
+    for (const t of ['', 'acc.c', 'val/acc', '/^val/', '!/x|y/', 'lr=3e-4']) expect(fromRegexText(t)).toBe(t);
+  });
+  it('keeps text that is not a valid regex', () => {
+    expect(fromRegexText('acc(')).toBe('acc(');
+  });
+  it('matches the same keys as the old regex did', () => {
+    const keys = ['eval/samples', 'eval/samples_2', 'train/samples'];
+    const f = keyFilter(fromRegexText('^eval/samples$'));
+    expect(keys.filter((k) => f.test(k))).toEqual(['eval/samples']);
   });
 });

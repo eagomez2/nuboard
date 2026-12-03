@@ -3,7 +3,7 @@
   import { fade } from 'svelte/transition';
   import LineChart, { type CursorValue } from '../components/LineChart.svelte';
   import Marker from '../components/Marker.svelte';
-  import { keyFilter, regexFilter } from '../lib/keyfilter';
+  import { fromRegexText, keyFilter } from '../lib/keyfilter';
   import ScalarPicker from '../components/ScalarPicker.svelte';
   import SmallChart from '../components/SmallChart.svelte';
   import { chartZone } from '../lib/chartzone';
@@ -409,7 +409,16 @@
   // Regex filter of the All scalars grid (as in TensorBoard), with the shared rule: several terms,
   // `!exclude`; an invalid pattern matches as plain text.
   const metricFind = $derived(router.get('cfind'));
-  const metricFilter = $derived(regexFilter(metricFind));
+  const metricFilter = $derived(keyFilter(metricFind));
+  // a link or saved view from when this box read its text as a regex: converted once on arrival
+  // (lib/keyfilter.ts fromRegexText), never while typing
+  let metricFindTyped: string | null = null;
+  $effect(() => {
+    const v = metricFind;
+    if (v === metricFindTyped) return;
+    const c = fromRegexText(v);
+    if (c !== v) router.set({ cfind: c });
+  });
   const shownMetrics = $derived(metricFilter.empty ? metrics : metrics.filter((m) => metricFilter.test(m)));
   // Sections fold like on the Media page; the choice is kept in localStorage per prefix.
   // Unset, all are open when there are few, else the first three; a filter opens every match.
@@ -1182,10 +1191,13 @@
       <h3>All scalars <span class="faint">Click one to bring it into focus</span></h3>
       <input
         class="input sm mono cfind"
-        placeholder="Filter scalars (regex, !exclude)"
+        placeholder="Filter scalars (/regex/, !exclude)"
         aria-label="Filter scalars"
         value={metricFind}
-        oninput={(e) => router.set({ cfind: e.currentTarget.value || null })}
+        oninput={(e) => (
+          (metricFindTyped = e.currentTarget.value),
+          router.set({ cfind: e.currentTarget.value || null })
+        )}
         onkeydown={(e) => e.key === 'Escape' && router.set({ cfind: null })}
       />
       {#if metricFind}<span class="faint small">{shownMetrics.length} of {metrics.length}</span>{/if}
@@ -1344,16 +1356,14 @@
         title="Tick every chart that matches the filter, in all sections and pages"
         >Select all shown ({shownCharts.length})</button
       >
-      <button class="btn btn-ghost" onclick={() => ((picked = []), (pickError = ''))} disabled={!picked.length}
-        >Clear</button
-      >
       <button class="btn btn-ghost" disabled={!picked.length} onclick={downloadPicked}
         ><Icon name="download" size={15} /> Download {picked.length || ''} as .zip</button
       >
+      <span class="sep" aria-hidden="true"></span>
       <button class="btn btn-primary" disabled={!picked.length} onclick={() => savePicked()}
         ><Icon name="bookmark" size={15} /> Add {picked.length || ''} to report</button
       >
-      <button class="btn btn-ghost" onclick={stopSelecting}>Done</button>
+      <button class="btn btn-ghost" title="Clear the selection and stop selecting" onclick={stopSelecting}>Done</button>
     {/if}
   </div>
 {/if}

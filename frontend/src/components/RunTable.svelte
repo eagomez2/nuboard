@@ -522,7 +522,7 @@
 
 <div class="card panel">
   <div class="toolbar">
-    <span class="muted">{rows.length} runs{selected.length ? ` · ${selected.length} selected` : ''}</span>
+    <span class="muted">{rows.length} runs</span>
     <input
       class="input find"
       placeholder="Filter runs (name, id, tag, note; /regex/, !exclude)"
@@ -732,7 +732,11 @@
         >
       {/each}
       <span class="h">Config</span>
-      <button class="h right" onclick={() => sortBy('result')}>Result ({resultMode}){arrow('result')}</button>
+      <button class="h right" onclick={() => sortBy('result')}
+        >Result ({resultMode}){arrow('result')}{#if metric}<span class="better"
+            >{bestFirstDesc(metric) ? 'higher' : 'lower'} is better</span
+          >{/if}</button
+      >
       <button class="h" onclick={() => sortBy('started')}>Started{arrow('started')}</button>
       <button class="h right" onclick={() => sortBy('duration')}>Duration{arrow('duration')}</button>
       <span class="h">Reviewed</span>
@@ -973,6 +977,15 @@
     top: 0;
     background: var(--panel);
     z-index: 1;
+  }
+  /* which way is better, under the Result header: its arrow is the sort order only */
+  .h .better {
+    display: block;
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--faint);
   }
   .h {
     border: 0;

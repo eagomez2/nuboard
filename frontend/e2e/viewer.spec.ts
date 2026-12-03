@@ -920,10 +920,19 @@ test('the server refuses a value outside a property', async ({ request }) => {
   expect(await res.text()).toContain('verdict must be one of');
 });
 
-test('all scalars can be filtered with a regex, and run tags are pills', async ({ page }) => {
+test('all scalars are filtered as every other filter is, old regex links converted, and run tags are pills', async ({ page }) => {
   await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc');
-  await page.getByRole('textbox', { name: 'Filter scalars' }).fill('^val/');
-  await expect(page).toHaveURL(/cfind=%5Eval%2F/);
+  const box = page.getByRole('textbox', { name: 'Filter scalars' });
+  await box.fill('/^val//');
+  await expect(page).toHaveURL(/cfind=%2F%5Eval%2F%2F/);
+  await expect(page.locator('.sect-head .label')).toHaveText(['val']);
+  // plain text is plain, as in every other filter: the dot is a dot, and typing is never rewritten
+  await box.fill('acc.c');
+  await expect(page.getByText('No scalar matches “acc.c”.')).toBeVisible();
+  await expect(box).toHaveValue('acc.c');
+  // an old link whose filter was a regex is converted once, and shows the same scalars
+  await page.goto('/#/charts?project=vit-ablations&metric=val%2Facc&cfind=%5Eval%2F');
+  await expect(box).toHaveValue('/^val//');
   await expect(page.locator('.sect-head .label')).toHaveText(['val']);
   await expect(page.getByRole('switch', { name: 'Ignore outliers' })).toBeVisible();
   await page.goto('/#/runs?project=vit-ablations');
@@ -1014,9 +1023,10 @@ test('Select all shown on Charts ticks every filtered chart, and Download saves 
   const zip = readFileSync(path);
   expect(zip.subarray(0, 2).toString()).toBe('PK');
   expect(zip.includes('train_loss.png')).toBe(true);
-  await bar.getByRole('button', { name: 'Clear' }).click();
-  await expect(bar).toContainText('Tick charts');
+  // Done clears the selection and leaves select mode; the bar has no separate Clear
+  await expect(bar.getByRole('button', { name: 'Clear', exact: true })).toHaveCount(0);
   await bar.getByRole('button', { name: 'Done' }).click();
+  await expect(bar).toBeHidden();
   await expect(page.locator('.small').getByRole('checkbox')).toHaveCount(0);
 });
 
@@ -1140,8 +1150,8 @@ test('Select all shown ticks only what the filter shows, and Download saves it a
   expect(zip.subarray(0, 2).toString()).toBe('PK');
   for (const name of ['-audio_clean-0.wav', '-audio_noisy-0.wav', '-audio_enhanced-'])
     expect(zip.includes(name)).toBe(true);
-  await bar.getByRole('button', { name: 'Clear' }).click();
-  await expect(bar).toContainText('Tick items');
+  await bar.getByRole('button', { name: 'Done' }).click();
+  await expect(bar).toBeHidden();
 });
 
 test('a card downloads in each of its formats, such as a table as CSV', async ({ page }) => {
@@ -3070,7 +3080,7 @@ test('shortlist adds every scalar a filter matches, and keeps the chosen steps f
   await expect(page).toHaveURL(/rows=/);
   await expect(page.getByRole('button', { name: /^Compare\s*2$/ })).toBeVisible();
   // clearing them is kept too
-  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear selection', exact: true }).click();
   await page.goto('/#/runs');
   await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
   await expect(page.getByRole('button', { name: /^Compare\s*0$/ })).toBeVisible();
@@ -3081,7 +3091,7 @@ test('shortlist picks are chosen with a checkbox and opened together in Compare 
   const box = page.getByRole('checkbox', { name: /^Choose the pick of / }).first();
   await box.check();
   const bar = page.getByRole('toolbar', { name: 'Chosen picks' });
-  await expect(bar.getByText('1 pick chosen')).toBeVisible();
+  await expect(bar.getByText('1 pick selected')).toBeVisible();
   // the row keeps edit and remove only
   await expect(page.locator('.card.list td.actions').first().getByRole('button')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Remove pick' }).first()).toBeVisible();
@@ -3096,7 +3106,7 @@ test('shortlist picks are chosen with a checkbox and opened together in Compare 
     .getByRole('checkbox', { name: /^Choose the pick of / })
     .first()
     .check();
-  await page.getByRole('toolbar', { name: 'Chosen picks' }).getByRole('button', { name: 'Open in Media' }).click();
+  await page.getByRole('toolbar', { name: 'Chosen picks' }).getByRole('button', { name: 'Media', exact: true }).click();
   await expect(page).toHaveURL(/#\/media\?.*mmode=picked/);
   await expect(page.getByRole('button', { name: 'At picked steps' })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -3113,4 +3123,27 @@ test('a Runs link sorted by Result keeps its order, and flipping the arrow re-so
   expect(page.url()).not.toContain('desc=');
   await page.getByRole('button', { name: /^Direction of val\/acc/ }).click();
   await expect(page).toHaveURL(/desc=1/);
+});
+
+test('shortlist arrows: Save and Reset as on Runs, header arrows sort only, a header checkbox selects', async ({ page }) => {
+  await page.goto('/#/select?project=vit-ablations&m=val%2Facc,val%2Fcalibration_error');
+  const crit = page.locator('aside.crit');
+  await expect(crit.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+  await crit.getByRole('button', { name: /^Direction of val\/acc/ }).click();
+  await expect(page).toHaveURL(/dirs=min/);
+  await expect(crit.getByRole('button', { name: 'Save for everyone' })).toBeVisible();
+  await crit.getByRole('button', { name: 'Reset' }).click();
+  await expect(page).not.toHaveURL(/dirs=/);
+  await expect(crit.getByRole('button', { name: 'Reset' })).toHaveCount(0);
+  // "better" is said in words under each scalar; the arrow marks the sorted column only
+  const heads = page.locator('.list thead button.sort');
+  await expect(heads.first()).toContainText('higher is better');
+  await expect(heads.nth(1)).toContainText('lower is better');
+  await expect(heads.first()).toContainText('↓');
+  await expect(heads.nth(1)).not.toContainText(/[↑↓]/);
+  await page.getByRole('checkbox', { name: /^Select every shown step/ }).check();
+  const bar = page.getByRole('toolbar', { name: 'Chosen steps' });
+  await expect(bar).toContainText(/\d+ steps selected/);
+  await bar.getByRole('button', { name: 'Clear selection' }).click();
+  await expect(bar).toBeHidden();
 });

@@ -5,7 +5,7 @@
   import { api, type SavedPick, type StepCheckpoint, type StepRows, type StepsResult } from '../lib/api';
   import { seriesVar } from '../lib/colors';
   import { ask, confirmAction, notice } from '../lib/dialog.svelte';
-  import { directionOf } from '../lib/directions.svelte';
+  import { canSaveDirections, directionOf, setDirection } from '../lib/directions.svelte';
   import { FullScreen } from '../lib/fullscreen.svelte';
   import { defaultStat, fmtAxis, fmtDate, fmtNum, fmtValue, tailName } from '../lib/format';
   import { onLive } from '../lib/live';
@@ -67,6 +67,32 @@
     setMetrics(metrics, own);
   }
   const arrow = (d: Dir) => (d === 'min' ? '↓' : '↑');
+  // this view's own direction of scalar i, kept for everyone in the one project shown (as DirectionButton)
+  const saveTo = $derived(projects.length === 1 ? projects[0] : null);
+  let dirError = $state('');
+  let dirSaving = $state(false);
+  async function saveDir(i: number) {
+    if (!saveTo) return;
+    const m = metrics[i];
+    const saved = directionOf(projects, m, false);
+    dirError = '';
+    dirSaving = true;
+    try {
+      await setDirection(saveTo, m, dirs[i], saved.set ? saved.direction : null);
+      const own = ownDirs();
+      own[metrics.indexOf(m)] = '';
+      setMetrics(metrics, own);
+    } catch (e) {
+      dirError = `Not saved: ${(e as Error).message}`;
+    } finally {
+      dirSaving = false;
+    }
+  }
+  function resetDir(i: number) {
+    const own = ownDirs();
+    own[i] = '';
+    setMetrics(metrics, own);
+  }
 
   // Scalars to suggest before any is chosen: evaluation ones first
   const suggestions = $derived(
@@ -200,6 +226,16 @@
     return [...front].sort((a, b) => sign * (a.values[k] - b.values[k]));
   });
   let showAll = $state(false);
+  // the header checkbox: every step on screen, as many as Compare takes
+  const shownIds = $derived((showAll ? sorted : sorted.slice(0, SHOWN)).map((r) => r.id).slice(0, MAX_COMPARE));
+  const allChosen = $derived(shownIds.length > 0 && shownIds.every((id) => chosen.includes(id)));
+  const someChosen = $derived(!allChosen && shownIds.some((id) => chosen.includes(id)));
+  function chooseShown() {
+    const next = allChosen
+      ? chosen.filter((id) => !shownIds.includes(id))
+      : [...new Set([...chosen, ...shownIds])].slice(-MAX_COMPARE);
+    router.set({ rows: next.length ? next.join(',') : null });
+  }
 
   // checkpoints that go with a row, and the nearest ones of its run when none does
   const checkpointsAt = (r: StepRows): StepCheckpoint[] => runOf(r).checkpoints.filter((c) => c.row === r.step);
@@ -788,7 +824,20 @@
   {#if chosenPicks.length}
     <div class="selpad" aria-hidden="true"></div>
     <div class="selbar" role="toolbar" aria-label="Chosen picks">
-      <span class="selcount">{chosenPicks.length} pick{chosenPicks.length === 1 ? '' : 's'} chosen</span>
+      <span class="selcount">{chosenPicks.length} pick{chosenPicks.length === 1 ? '' : 's'} selected</span>
+      <span class="sep" aria-hidden="true"></span>
+      <button
+        class="btn btn-ghost"
+        disabled={!openable.length}
+        title="Show only these runs in Charts"
+        onclick={chartPicks}><Icon name="charts" size={15} /> Charts</button
+      >
+      <button
+        class="btn btn-ghost"
+        disabled={!openable.length}
+        title="Show only these runs in Media, each at its picked step"
+        onclick={mediaPicks}><Icon name="media" size={15} /> Media</button
+      >
       <span class="sep" aria-hidden="true"></span>
       <button
         class="btn btn-primary"
@@ -796,19 +845,10 @@
         title="Compare these runs at their picked steps, on the scalars they were picked with"
         onclick={comparePicks}><Icon name="compare" size={15} /> Compare side by side</button
       >
-      <button class="btn" disabled={!openable.length} title="Show only these runs in Charts" onclick={chartPicks}
-        ><Icon name="charts" size={15} /> Open in Charts</button
-      >
-      <button
-        class="btn"
-        disabled={!openable.length}
-        title="Show only these runs in Media, each at its picked step"
-        onclick={mediaPicks}><Icon name="media" size={15} /> Open in Media</button
-      >
       <button
         class="btn btn-ghost icon"
-        title="Clear the chosen picks"
-        aria-label="Clear the chosen picks"
+        title="Clear selection"
+        aria-label="Clear selection"
         onclick={() => (pickSel = [])}><Icon name="x" size={16} /></button
       >
     </div>
@@ -839,8 +879,26 @@
             onclick={() => flip(i)}>{g.mixed && !overrides[i] ? '↕' : arrow(dirs[i])}</button
           >
           <button class="x" aria-label="Remove {m}" onclick={() => removeMetric(m)}><Icon name="x" size={13} /></button>
+          {#if overrides[i]}
+            <div class="mact">
+              {#if saveTo && canSaveDirections()}
+                <button
+                  class="btn btn-ghost sm"
+                  disabled={dirSaving}
+                  title="Keep {dirs[i] === 'min'
+                    ? '↓ lower'
+                    : '↑ higher'} is better for {m} in {saveTo}, for everyone viewing it"
+                  onclick={() => saveDir(i)}>Save for everyone</button
+                >
+              {/if}
+              <button class="btn btn-ghost sm" title="Go back to the project's direction" onclick={() => resetDir(i)}
+                >Reset</button
+              >
+            </div>
+          {/if}
         </div>
       {/each}
+      {#if dirError}<p class="err small">{dirError}</p>{/if}
       <ScalarPicker
         metrics={allMetrics.filter((m) => !metrics.includes(m))}
         value=""
@@ -1085,14 +1143,26 @@
               <table>
                 <thead>
                   <tr>
-                    <th></th><th class="l">Run</th><th>Step</th>
+                    <th class="ck"
+                      ><input
+                        type="checkbox"
+                        aria-label="Select every shown step, up to {MAX_COMPARE}"
+                        title="Select every shown step, up to {MAX_COMPARE}"
+                        checked={allChosen}
+                        indeterminate={someChosen}
+                        onchange={chooseShown}
+                      /></th
+                    ><th class="l">Run</th><th>Step</th>
                     {#each metrics as m, k (m)}
                       <th
                         ><button
                           class="sort mono"
                           class:on={sortBy === m}
                           onclick={() => router.set({ order: m })}
-                          title={m}>{tailName(m, 26)} {arrow(dirs[k])}</button
+                          title="{m}: sort best first"
+                          >{tailName(m, 26)}{#if sortBy === m}&nbsp;{dirs[k] === 'min' ? '↑' : '↓'}{/if}<span
+                            class="better">{dirs[k] === 'min' ? 'lower' : 'higher'} is better</span
+                          ></button
                         ></th
                       >
                     {/each}
@@ -1204,15 +1274,15 @@
   {#if tab !== 'compare' && chosen.length}
     <div class="selpad" aria-hidden="true"></div>
     <div class="selbar" role="toolbar" aria-label="Chosen steps">
-      <span class="selcount">{compared.length} step{compared.length === 1 ? '' : 's'} chosen</span>
+      <span class="selcount">{compared.length} step{compared.length === 1 ? '' : 's'} selected</span>
       <span class="sep" aria-hidden="true"></span>
       <button class="btn btn-primary" onclick={() => router.set({ pane: 'compare' })}
         ><Icon name="compare" size={15} /> Compare side by side</button
       >
       <button
         class="btn btn-ghost icon"
-        title="Clear the chosen steps"
-        aria-label="Clear"
+        title="Clear selection"
+        aria-label="Clear selection"
         onclick={() => router.set({ rows: null })}><Icon name="x" size={16} /></button
       >
     </div>
@@ -1514,12 +1584,23 @@
   }
   .mrow {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     padding: 6px 6px 6px 10px;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--panel-2);
+  }
+  .mact {
+    flex-basis: 100%;
+    display: flex;
+    justify-content: flex-end;
+    gap: 2px;
+    margin-top: -2px;
+  }
+  .mact .sm {
+    font-size: 12px;
   }
   .mname {
     flex: 1;
@@ -1914,6 +1995,17 @@
   }
   .sort.on {
     color: var(--accent);
+  }
+  /* which way is better, under the scalar: the arrow after the name is the sort order only */
+  .sort .better {
+    display: block;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--faint);
+  }
+  .err {
+    color: var(--err);
   }
   .chip.ck {
     height: 22px;
