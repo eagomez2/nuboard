@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.36.0
+
+Ranking in Shortlist Compare, and room for more steps side by side. No new
+dependencies; run folders, `picks.json` and the public Python API are
+unchanged.
 
 - **Shortlist Compare ranks the steps compared.** Each step is placed on
   every scalar (1st, 2nd, ...) by its arrow, and the places are averaged
