@@ -208,6 +208,11 @@
     return list.reduce((a, b) => (Math.abs(b.step! - r.step) < Math.abs(a.step! - r.step) ? b : a));
   }
   const ckptLabel = (c: StepCheckpoint) => `${c.artifact} v${c.version ?? '?'}`;
+  // a checkpoint as a choice for a pick at `step`: its own step when another, and whether it was guessed
+  const ckptOption = (c: StepCheckpoint, step: number) => ({
+    value: `${c.artifact}\n${c.version}`,
+    label: `${ckptLabel(c)}${c.step === null ? ' (step unknown)' : c.step !== step ? ` (step ${c.step.toLocaleString()}${c.exact ? '' : ', guessed'})` : c.exact ? '' : ' (step guessed from when it was saved)'}`,
+  });
   const openCheckpoint = (c: StepCheckpoint) =>
     router.go('artifacts', { art: `${c.project}|${c.artifact}|${c.version}`, cmp: null, tab: null });
 
@@ -507,10 +512,7 @@
     const run = runOf(r);
     const own = checkpointsAt(r);
     const near = own.length ? null : nearest(r);
-    const options = [...own, ...(near ? [near] : [])].map((c) => ({
-      value: `${c.artifact}\n${c.version}`,
-      label: `${ckptLabel(c)}${c.step !== null && c.step !== r.step ? ` (step ${c.step.toLocaleString()})` : ''}`,
-    }));
+    const options = [...own, ...(near ? [near] : [])].map((c) => ckptOption(c, r.step));
     const existing = shownPicks.find((p) => p.key === r.key && p.step === r.step);
     const fields = [
       {
@@ -523,7 +525,8 @@
             {
               label: 'Artifact to go with it',
               options: [...options, { value: '', label: 'None' }],
-              value: options[0].value,
+              // a checkpoint of another step is offered, never chosen for you
+              value: own.length ? options[0].value : '',
             },
           ]
         : []),
@@ -544,17 +547,39 @@
         note: got[0],
         metrics: Object.fromEntries(metrics.map((m, k) => [m, r.values[k]])),
         directions: Object.fromEntries(metrics.map((m, k) => [m, dirs[k]])),
-        checkpoint: artifact ? { artifact, version: version ? Number(version) : null } : null,
+        checkpoint: artifact ? { artifact, version: version && version !== 'null' ? Number(version) : null } : null,
       });
       await loadPicks();
     } catch (e) {
       await notice('The pick was not saved', (e as Error).message);
     }
   }
+  // Edit a pick's note and artifact; the scalars and directions it was picked with are kept
   async function editNote(p: SavedPick) {
-    const got = await ask('Why this step', [{ label: 'Note', value: p.note }], { confirm: 'Save' });
+    const run = data?.runs.find((x) => x.key === p.key);
+    const cur = p.checkpoint ? `${p.checkpoint.artifact}\n${p.checkpoint.version}` : '';
+    const options = (run?.checkpoints ?? []).map((c) => ckptOption(c, p.step));
+    if (cur && !options.some((o) => o.value === cur))
+      options.unshift({ value: cur, label: `${p.checkpoint!.artifact} v${p.checkpoint!.version ?? '?'}` });
+    const got = await ask(
+      `Edit the pick of ${p.run_name || p.run} at step ${p.step.toLocaleString()}`,
+      [
+        { label: 'Why this step', value: p.note },
+        ...(options.length
+          ? [{ label: 'Artifact to go with it', options: [...options, { value: '', label: 'None' }], value: cur }]
+          : []),
+      ],
+      { confirm: 'Save' },
+    );
     if (got === null) return;
-    await api.savePick(p.project, { ...p, note: got[0] }).catch((e) => notice('Not saved', e.message));
+    const [artifact, version] = (options.length ? (got[1] ?? '') : cur).split('\n');
+    await api
+      .savePick(p.project, {
+        ...p,
+        note: got[0],
+        checkpoint: artifact ? { artifact, version: version && version !== 'null' ? Number(version) : null } : null,
+      })
+      .catch((e) => notice('Not saved', e.message));
     await loadPicks();
   }
   // ---- picks chosen to open together (Picks tab) ----
@@ -1061,7 +1086,9 @@
                             title={c.exact
                               ? `Made at step ${c.step}`
                               : `Made after step ${c.step}: its step was not recorded`}
-                            onclick={() => openCheckpoint(c)}><Icon name="artifact" size={11} /> {ckptLabel(c)}</button
+                            onclick={() => openCheckpoint(c)}
+                            ><Icon name="artifact" size={11} />
+                            {ckptLabel(c)}{#if !c.exact}<span class="faint"> · guessed</span>{/if}</button
                           >
                         {:else}
                           <span
@@ -1343,8 +1370,12 @@
         {@const near = ck.length ? null : nearest(r)}
         <div class="cks">
           {#each ck as c (c.artifact + c.version)}
-            <button class="chip ck" onclick={() => openCheckpoint(c)}
-              ><Icon name="artifact" size={11} /> {ckptLabel(c)}</button
+            <button
+              class="chip ck"
+              title={c.exact ? `Made at step ${c.step}` : `Made after step ${c.step}: its step was not recorded`}
+              onclick={() => openCheckpoint(c)}
+              ><Icon name="artifact" size={11} />
+              {ckptLabel(c)}{#if !c.exact}<span class="faint"> · step guessed</span>{/if}</button
             >
           {:else}
             <span

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Picks get the right checkpoint.** A checkpoint saved without `step=` now has its step guessed from every scalar the run logged, not only the ones chosen, so one saved before its evaluation is no longer put at the previous step. Guessed steps are marked wherever a checkpoint is offered, the pick dialog no longer preselects a checkpoint of another step, and the pencil on a pick changes its artifact as well as its note (#123).
 - **Shortlist never loses a chosen step or a scalar's best candidate.** Compared and picked steps are always sent to the page, even when they are off the shortlist and outside the sample of other steps, and with more than 5,000 candidates the best one of each scalar is still sent, so the Best marks stay true (#121).
 - **Shortlist Picks show scalars as a name and value table.** The **Why** column is wider so comments wrap less, and **Artifact** moved to the last column before the buttons (#118).
 - **Choose several picks and open them together.** Each pick has a checkbox, and a bar at the bottom opens the chosen picks in **Compare side by side**, in **Charts**, or in **Media** at their picked steps (the new **At picked steps** mode). Each row keeps only **Edit pick** and **Remove pick**. Charts and Media open scoped to the picked runs, so the top banner offers the other pages and **Show all** (#119).
