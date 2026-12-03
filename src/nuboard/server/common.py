@@ -34,6 +34,30 @@ ANNOTATION_FIELDS = {
 TEXT_LIMIT = 2_000_000
 
 
+async def json_body(request: Request) -> dict[str, Any]:
+    """Return a request's JSON object body.
+
+    Raises:
+        HTTPException: 415 when it is not sent as `application/json`, 400 when
+            it is not valid JSON or not an object.
+    """
+
+    if not request.headers.get("content-type", "").startswith(
+        "application/json"
+    ):
+        raise HTTPException(415, "expected application/json")
+
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "the body is not valid JSON") from None
+
+    if not isinstance(body, dict):
+        raise HTTPException(400, "expected a JSON object")
+
+    return body
+
+
 def query_int(request: Request, name: str, default: int) -> int:
     """Return an integer query parameter; anything else is a 400.
 

@@ -30,6 +30,7 @@ from ...reports import (
 from ..common import (
     JSON,
     _read_only,
+    json_body,
     media_entry,
 )
 from ..context import Context
@@ -154,12 +155,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if read_only_reports:
             return _read_only()
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
@@ -310,12 +306,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         if read_only_reports:
             return _read_only()
 
-        if not request.headers.get("content-type", "").startswith(
-            "application/json"
-        ):
-            return PlainTextResponse("expected application/json", 415)
-
-        body = await request.json()
+        body = await json_body(request)
         pdir = project_dir(str(body.get("project", "")))
 
         if pdir is None:
