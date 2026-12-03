@@ -36,7 +36,9 @@ from ..common import (
     JSON,
     _brief,
     _sweep_keys,
+    in_project,
     json_body,
+    run_keys,
     send_file,
     text_part,
 )
@@ -133,12 +135,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         project = request.query_params.get("project")
 
         if project:
-            rows = [
-                r
-                for r in rows
-                if r["project"] == project
-                or r["project"].startswith(project + "/")
-            ]
+            rows = [r for r in rows if in_project(r, project)]
 
         try:
             rows = query.apply(rows)
@@ -471,9 +468,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
     def metrics(request: Request) -> Response:
         """Return the metric names of the runs in `runs`, with counts."""
-        keys = [
-            k for k in request.query_params.get("runs", "").split(",") if k
-        ]
+        keys = run_keys(request)
         counts: dict[str, int] = {}
 
         for key in keys:
@@ -522,12 +517,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             rows = catalog.runs()
 
             if project:
-                rows = [
-                    r
-                    for r in rows
-                    if r["project"] == project
-                    or r["project"].startswith(project + "/")
-                ]
+                rows = [r for r in rows if in_project(r, project)]
 
             fields = vocabulary(rows)
 
@@ -548,9 +538,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         `inputs.<artifact>` keys. The response holds `keys` (in config order,
         then inputs) and `values` (key to run key to value).
         """
-        keys = [
-            k for k in request.query_params.get("runs", "").split(",") if k
-        ]
+        keys = run_keys(request)
         project = request.query_params.get("project")
 
         if keys:
@@ -558,12 +546,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 r for r in (catalog.get(k) for k in keys) if r is not None
             ]
         elif project:
-            records = [
-                r
-                for r in catalog.runs()
-                if r["project"] == project
-                or r["project"].startswith(project + "/")
-            ]
+            records = [r for r in catalog.runs() if in_project(r, project)]
         else:
             records = []
 
@@ -583,7 +566,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         response.
         """
         qp = request.query_params
-        keys = [k for k in qp.get("runs", "").split(",") if k]
+        keys = run_keys(request)
         metric = qp.get("metric")
 
         if not metric:
@@ -614,9 +597,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
     def alerts(request: Request) -> Response:
         """Return the health alerts of the runs in `runs` (comma-separated)."""
-        keys = [
-            k for k in request.query_params.get("runs", "").split(",") if k
-        ]
+        keys = run_keys(request)
         return JSON(
             {"alerts": {k: store.alerts(k) for k in keys if catalog.get(k)}}
         )

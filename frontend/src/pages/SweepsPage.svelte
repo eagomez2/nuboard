@@ -375,7 +375,7 @@
   </div>
 
   {#if !runs.length || !metric}
-    <div class="empty">No runs with scalars to compare. Pick a project or loosen the query.</div>
+    <div class="empty-state">No runs with scalars to compare. Pick a project or loosen the query.</div>
   {:else}
     <ParamPicker
       {infos}
@@ -747,16 +747,9 @@
     flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
   }
-  .grow {
-    flex: 1;
-  }
   /* Long names shrink with an ellipsis (full text in the title attribute); values never do. */
   .trunc {
     display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .keep {
     flex: none;
@@ -778,9 +771,6 @@
     color: var(--muted);
     font-size: 13px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .fullvalue {
     margin: 8px 14px 0;
     padding: 8px 10px;
@@ -790,9 +780,6 @@
     align-items: center;
     gap: 6px;
     font-size: 12.5px;
-  }
-  .fvhead .grow {
-    flex: 1;
   }
   .fullvalue pre {
     margin: 6px 0 0;
@@ -870,11 +857,6 @@
     font-size: 12.5px;
     margin: 0;
     padding: 4px 14px 14px;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
   }
   .grid {
     display: grid;

@@ -83,7 +83,7 @@
     try {
       saved = await api.saveQuery(res[0].trim() || query, query);
     } catch (e) {
-      await notice('The query was not saved', (e as Error).message);
+      await notice('Not saved', (e as Error).message);
     }
   }
 

@@ -586,9 +586,6 @@
     background: var(--border);
     margin: 0 4px;
   }
-  .grow {
-    flex: 1;
-  }
   .sm {
     height: 28px;
   }
@@ -678,9 +675,6 @@
     border-color: var(--accent);
     border-style: dashed;
     background: var(--accent-soft);
-  }
-  .faint {
-    color: var(--faint);
   }
   .small {
     font-size: 12.5px;

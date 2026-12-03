@@ -8,6 +8,7 @@
   import { chartToPng } from '../lib/snapshot';
   import { tableCsv, type TableData } from '../lib/tables';
   import { sideBySide, wordDiff, type WordPart } from '../lib/diff';
+  import { shownIndex } from '../lib/steps';
 
   // One run's items under one key, with its own step slider (as in TensorBoard).
   let {
@@ -56,20 +57,7 @@
   });
 
   const steps = $derived(items.map((i) => i.step));
-  const shownIdx = $derived.by(() => {
-    if (!items.length) return -1;
-    const want = own ?? target;
-    if (want === null) return items.length - 1;
-    if (nearest && own === null) {
-      let best = 0;
-      for (let i = 1; i < items.length; i++)
-        if (Math.abs(items[i].step - want) < Math.abs(items[best].step - want)) best = i;
-      return best;
-    }
-    let idx = 0;
-    for (let i = 0; i < items.length; i++) if (items[i].step <= want) idx = i;
-    return idx;
-  });
+  const shownIdx = $derived(shownIndex(steps, own ?? target, nearest && own === null));
   const it = $derived(shownIdx >= 0 ? items[shownIdx] : null);
   // figures logged as library JSON, named after the library
   const FORMAT: Record<string, string> = {
@@ -379,9 +367,6 @@
   .pin.on {
     color: var(--accent);
     background: var(--accent-soft);
-  }
-  .faint {
-    color: var(--faint);
   }
   .none {
     padding: 24px 8px;

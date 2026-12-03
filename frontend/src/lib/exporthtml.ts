@@ -16,6 +16,7 @@ import { tableHtml, type TableData } from './tables';
 import { HIST_BOX, fmtTick, histScale, histSvg, loadHist, type HistData, type HistSeries } from './hist';
 import { resolveOverlay } from './overlay';
 import { mountPoints } from './points';
+import { saveFile } from './download';
 import { mountWaveform } from './waveplot';
 import WAVEPLOT_CSS from './waveplot.css?raw';
 import HOVER_JS from './export-hover.js?raw';
@@ -871,9 +872,5 @@ export async function downloadReportHtml(
   opts: ExportOptions,
 ) {
   const html = await reportHtml(project, title, text, opts);
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  a.download = `${name}.html`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  saveFile(new Blob([html], { type: 'text/html' }), `${name}.html`);
 }

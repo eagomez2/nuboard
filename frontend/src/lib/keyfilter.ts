@@ -95,6 +95,13 @@ export function splitMarked(text: string, ranges: [number, number][]): { text: s
   return parts;
 }
 
+/** Whether `text` uses the filter syntax of `keyFilter`: a `!term` or a `/regex/`. */
+export function hasFilterSyntax(text: string): boolean {
+  const slashed = (t: string) => t.length > 1 && t.startsWith('/') && t.endsWith('/');
+  const trimmed = text.trim();
+  return slashed(trimmed.replace(/^!/, '')) || trimmed.split(/\s+/).some((t) => t.startsWith('!') || slashed(t));
+}
+
 /**
  * The filter of a box whose text is a regular expression (`regex` mode), as the Charts and Media
  * filters have always been: while the text is not a valid regex yet, it matches as plain text.

@@ -9,6 +9,7 @@
   import { defaultMetric, defaultStat, fmtAgo, fmtDateTime, fmtDuration, fmtNum, fmtValue } from '../lib/format';
   import { rememberStat, statFor, type Stat } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
+  import { keyFilter } from '../lib/keyfilter';
   import { pickMatches } from '../lib/runlabel';
   import ScalarStat from './ScalarStat.svelte';
   import { router, type Page } from '../lib/router.svelte';
@@ -34,7 +35,8 @@
   $effect(() => {
     if (menu) colFindEl?.focus();
   });
-  const colMatch = (name: string) => !colFind || name.toLowerCase().includes(colFind.trim().toLowerCase());
+  const colFilter = $derived(keyFilter(colFind));
+  const colMatch = (name: string) => colFilter.test(name);
   // The Columns menu is fixed to the window, under its button, so a short table cannot clip it
   let menuButton = $state<HTMLButtonElement | null>(null);
   let menuPos = $state({ top: 0, right: 0, maxHeight: 420 });
@@ -141,10 +143,12 @@
 
   // Config keys whose values differ between the listed runs: the ones worth showing.
   const varying = $derived.by(() => {
-    // the first value seen per key; a key drops out of the comparison once it differs
+    // the first value seen per key; a key drops out of the comparison once it differs. It reads
+    // `sortedRows`, not `rows`: the order does not matter, and `rows` changes on each pointer
+    // enter and leave of the table
     const first = new Map<string, string>();
     const differs = new Set<string>();
-    for (const r of rows)
+    for (const r of sortedRows)
       for (const [k, v] of Object.entries(r.config)) {
         if (differs.has(k)) continue;
         const text = JSON.stringify(v);
@@ -450,6 +454,7 @@
   const start = $derived(Math.max(0, Math.floor(scrollTop / ROW) - 8));
   const end = $derived(Math.min(rows.length, Math.ceil((scrollTop + viewport) / ROW) + 8));
   const allSelected = $derived(rows.length > 0 && rows.every((r) => app.selected.has(r.key)));
+  const someSelected = $derived(!allSelected && rows.some((r) => app.selected.has(r.key)));
 
   function toggle(key: string) {
     if (app.selected.has(key)) app.selected.delete(key);
@@ -520,9 +525,12 @@
     <input
       class="input find"
       placeholder="Filter runs (name, id, tag, note; /regex/, !exclude)"
+      aria-label="Filter runs"
       value={router.get('find')}
       oninput={(e) => router.set({ find: (e.currentTarget as HTMLInputElement).value || null })}
+      onkeydown={(e) => e.key === 'Escape' && router.set({ find: null })}
     />
+    <span class="label">Scalar</span>
     <ScalarStat
       {metrics}
       {metric}
@@ -561,7 +569,7 @@
         >
           <input
             class="input sm mono colfind"
-            placeholder="Filter columns"
+            placeholder="Filter columns (/regex/, !exclude)"
             aria-label="Filter columns"
             bind:this={colFindEl}
             bind:value={colFind}
@@ -587,7 +595,7 @@
               >Properties</b
             >.
           </p>
-          {#if !colFind || metrics.some(colMatch)}<div class="label">Scalars (last value)</div>{/if}
+          {#if colFilter.empty || metrics.some(colMatch)}<div class="label">Scalars (last value)</div>{/if}
           {#each metrics.filter(colMatch) as m (m)}
             <label class="opt"
               ><input
@@ -598,7 +606,7 @@
               <span class="mono">{m}</span></label
             >
           {/each}
-          {#if !colFind || configKeys.some(colMatch)}<div class="label">Config</div>{/if}
+          {#if colFilter.empty || configKeys.some(colMatch)}<div class="label">Config</div>{/if}
           {#each configKeys.filter(colMatch) as k (k)}
             <label class="opt"
               ><input
@@ -697,7 +705,15 @@
 
   <div class="table" role="table" aria-rowcount={rows.length} style="--cols:{template}; --width:{width}px">
     <div class="row head" role="row">
-      <span><input type="checkbox" checked={allSelected} onchange={toggleAll} aria-label="Select all" /></span>
+      <span
+        ><input
+          type="checkbox"
+          checked={allSelected}
+          indeterminate={someSelected}
+          onchange={toggleAll}
+          aria-label="Select all"
+        /></span
+      >
       <span title="Starred">★</span>
       <button class="h" onclick={() => sortBy('status')}>Status{arrow('status')}</button>
       <button class="h" onclick={() => sortBy('name')}>Run{arrow('name')}</button>
@@ -879,7 +895,7 @@
         {/each}
       </div>
       {#if !rows.length}
-        <div class="empty">
+        <div class="empty-state">
           {#if app.loading}Loading…{:else if app.runs?.total === 0}No runs found in this folder yet. Log one with <code
               >nb.init(…)</code
             >
@@ -905,9 +921,6 @@
   }
   .muted {
     color: var(--muted);
-  }
-  .faint {
-    color: var(--faint);
   }
   .find {
     flex: 1 1 200px;
@@ -1194,13 +1207,5 @@
   .note {
     height: 30px;
     width: 100%;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
-  }
-  .empty code {
-    font-family: var(--mono);
   }
 </style>

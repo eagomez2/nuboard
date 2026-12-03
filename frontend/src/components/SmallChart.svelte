@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import LineChart, { type CursorValue } from './LineChart.svelte';
+  import Icon from './Icon.svelte';
   import { api, type ChartData } from '../lib/api';
   import { chartZone } from '../lib/chartzone';
   import { mergeSeries, runsToRefetch } from '../lib/livechart';
   import { baselineLines } from '../lib/baselines';
-  import { fmtDuration, fmtNum, fmtSeconds, fmtTimeIn } from '../lib/format';
+  import { fmtNum, fmtSeconds, fmtXValue } from '../lib/format';
 
   let {
     metric,
@@ -33,6 +34,7 @@
     selecting = false,
     selected = false,
     onPick,
+    onReport,
   }: {
     metric: string;
     runs: string[];
@@ -66,6 +68,8 @@
     selecting?: boolean;
     selected?: boolean;
     onPick?: (on: boolean) => void;
+    /** Adds this chart to a report (the bookmark at the top right); not shown while selecting. */
+    onReport?: () => void;
   } = $props();
 
   // A tooltip with each run's value under the cursor (or at the pinned step), largest first.
@@ -78,12 +82,7 @@
   // largest on top: a fixed order, so the tooltip never has to guess whether lower is better
   const rows = $derived([...(pinX != null ? pinValues : cursorValues)].sort((a, b) => b.value - a.value));
   const fmtV = (v: number) => (timing ? fmtSeconds(v) : fmtNum(v));
-  function fmtX(v: number) {
-    if (x === 'time') return fmtTimeIn(chartZone(data).kit, v);
-    if (x === 'relative' || x === 'active') return fmtDuration(v);
-    if (x.startsWith('metric:')) return `${x.slice(7)} ${fmtNum(v)}`;
-    return `Step ${Math.round(v).toLocaleString()}`;
-  }
+  const fmtX = (v: number) => fmtXValue(x, v, chartZone(data).kit);
   function track(e: PointerEvent) {
     const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
     at = { x: e.clientX - box.left, w: box.width };
@@ -169,6 +168,12 @@
       <span class="mono name tail"><span dir="ltr">{metric}</span></span>
       <span class="note">{note}</span>
     </button>
+    {#if onReport && !selecting}<button
+        class="report"
+        title="Add this chart to a report"
+        aria-label="Add the chart of {metric} to a report"
+        onclick={onReport}><Icon name="bookmark" size={14} /></button
+      >{/if}
   </div>
   {#if error}
     <p class="err">{error}</p>
@@ -355,6 +360,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .report {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-top: -4px;
+    border-radius: 6px;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    flex: none;
+  }
+  .report:hover {
+    background: var(--panel-2);
+    color: var(--accent);
   }
   .title:hover .name {
     color: var(--accent);

@@ -11,7 +11,7 @@
   import { api, type Alert, type ChartData } from '../lib/api';
   import Icon from '../components/Icon.svelte';
   import { seriesColor } from '../lib/colors';
-  import { chartMetric, fmtAgo, fmtDuration, fmtTimeIn, fmtNum, fmtSeconds, fmtValue } from '../lib/format';
+  import { chartMetric, fmtAgo, fmtNum, fmtSeconds, fmtValue, fmtXParts } from '../lib/format';
   import { defaultStat, rememberedStat, rememberStat, type Extreme } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
   import { reservedPrefixes, sectionOf } from '../lib/prefixes';
@@ -21,9 +21,11 @@
   import { encodeSpec } from '../lib/chartspec';
   import { baselineLines } from '../lib/baselines';
   import { appendToReport, askReport } from '../lib/reports.svelte';
+  import { notice } from '../lib/dialog.svelte';
   import { chartPng, framePng } from '../lib/chartpng';
   import { chartFileNames, pngBytes } from '../lib/chartfiles';
   import { waveformKit } from '../lib/waveform';
+  import { saveFile } from '../lib/download';
   import { NAME } from '../lib/brand';
 
   const MAX_LINES = 60;
@@ -472,11 +474,7 @@
   // the zone of the wall-time axis and read-out: see `timeZone.shared`
   const axisZone = $derived(chartZone(focusData));
   function fmtX(x: number | null): { name: string; value: string } {
-    if (x === null) return { name: '', value: '—' };
-    if (xKind === 'time') return { name: '', value: fmtTimeIn(axisZone.kit, x, true) };
-    if (xKind === 'relative' || xKind === 'active') return { name: '', value: fmtDuration(x) };
-    if (xMetric) return { name: xMetric, value: fmtNum(x) };
-    return { name: 'Step', value: Math.round(x).toLocaleString() };
+    return x === null ? { name: '', value: '—' } : fmtXParts(xKind, x, axisZone.kit, true);
   }
   const xRead = $derived.by(() => {
     if (cursorX !== null) return { prefix: '', ...fmtX(cursorX) };
@@ -637,11 +635,14 @@
     await Promise.all(Array.from({ length: Math.min(4, metrics.length) }, worker));
     return out;
   }
-  async function runPicked(what: string, job: (metrics: string[], pngs: (string | null)[]) => Promise<void>) {
-    if (!picked.length || busy) return;
+  async function runPicked(
+    what: string,
+    job: (metrics: string[], pngs: (string | null)[]) => Promise<void>,
+    metrics = [...picked],
+  ) {
+    if (!metrics.length || busy) return;
     pickError = '';
     const abort = (pickAbort = new AbortController());
-    const metrics = [...picked];
     try {
       const pngs = await pickedPngs(metrics, what, abort.signal);
       if (abort.signal.aborted) return;
@@ -654,30 +655,42 @@
     }
   }
   const pickedProject = () => app.runByKey(runKeys[0])?.project ?? router.get('project');
-  async function savePicked() {
+  // the picked charts, or with `one` the chart of that scalar (its bookmark), added to a report
+  async function savePicked(one?: string) {
     const project = pickedProject();
-    const n = picked.length;
+    const n = one ? 1 : picked.length;
     if (!project || !n || busy) return;
     const res = await askReport(
       project,
-      null,
-      `Add ${n} chart${n === 1 ? '' : 's'} as shown in the grid, each captioned with its scalar. Reports draw them live and keep a PNG copy for exports.`,
+      one ? one + (groupBy ? ` by ${groupBy}` : '') : null,
+      one
+        ? 'The chart as shown in the grid; reports draw it live and keep a PNG copy for exports.'
+        : `Add ${n} chart${n === 1 ? '' : 's'} as shown in the grid, each captioned with its scalar. Reports draw them live and keep a PNG copy for exports.`,
     );
     if (!res) return;
-    await runPicked('Add to the report', async (metrics, pngs) => {
-      const lines: string[] = [];
-      for (const [i, m] of metrics.entries()) {
-        const png = pngs[i];
-        if (!png) continue;
-        const shot = await api.saveSnapshot(project, res.name, png);
-        if (!shot.path) throw new Error(shot.error ?? `no snapshot saved for ${m}`);
-        const caption = (m + (groupBy ? ` by ${groupBy}` : '')).replace(/[[\]\n]/g, ' ');
-        lines.push(`![${caption}](${shot.path} "chart:${chartSpec(m)}")`);
-      }
-      if (!lines.length) throw new Error('none of the charts has data');
-      await appendToReport(project, res.name, lines.join('\n\n'));
-      stopSelecting();
-    });
+    await runPicked(
+      'Add to the report',
+      async (metrics, pngs) => {
+        const lines: string[] = [];
+        for (const [i, m] of metrics.entries()) {
+          const png = pngs[i];
+          if (!png) continue;
+          const shot = await api.saveSnapshot(project, res.name, png);
+          if (!shot.path) throw new Error(shot.error ?? `no snapshot saved for ${m}`);
+          const caption = (m + (groupBy ? ` by ${groupBy}` : '')).replace(/[[\]\n]/g, ' ');
+          lines.push(`![${caption}](${shot.path} "chart:${chartSpec(m)}")`);
+        }
+        if (!lines.length) throw new Error('none of the charts has data');
+        await appendToReport(project, res.name, lines.join('\n\n'));
+        stopSelecting();
+      },
+      one ? [one] : undefined,
+    );
+    // outside Select items there is no bar to show the error in
+    if (one && pickError) {
+      await notice('Not added', pickError);
+      pickError = '';
+    }
   }
   async function downloadPicked() {
     await runPicked('Download', async (metrics, pngs) => {
@@ -685,11 +698,7 @@
       if (!kept.length) throw new Error('none of the charts has data');
       const names = chartFileNames(kept.map((k) => k.m));
       const zip = waveformKit().zipStored(kept.map((k, i) => [names[i], pngBytes(k.png)]));
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
-      a.download = `${pickedProject() ?? NAME}-charts-${kept.length}.zip`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      saveFile(new Blob([zip], { type: 'application/zip' }), `${pickedProject() ?? NAME}-charts-${kept.length}.zip`);
     });
   }
 </script>
@@ -709,7 +718,7 @@
 {/snippet}
 
 {#if !runs.length}
-  <div class="card empty">No runs to plot. Select runs on the Runs page, or change the query.</div>
+  <div class="card empty-state">No runs match the query. Pick a project or loosen the query.</div>
 {:else}
   <section class="stats">
     <div class="card stat">
@@ -1177,6 +1186,7 @@
         aria-label="Filter scalars"
         value={metricFind}
         oninput={(e) => router.set({ cfind: e.currentTarget.value || null })}
+        onkeydown={(e) => e.key === 'Escape' && router.set({ cfind: null })}
       />
       {#if metricFind}<span class="faint small">{shownMetrics.length} of {metrics.length}</span>{/if}
       <span class="label">Grid</span>
@@ -1289,6 +1299,7 @@
                 {selecting}
                 selected={pickedSet.has(m)}
                 onPick={(on) => pick(m, on)}
+                onReport={() => savePicked(m)}
                 onFocus={() => {
                   router.set({ metric: m, zoom: null, cstat: null });
                   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1339,7 +1350,7 @@
       <button class="btn btn-ghost" disabled={!picked.length} onclick={downloadPicked}
         ><Icon name="download" size={15} /> Download {picked.length || ''} as .zip</button
       >
-      <button class="btn btn-primary" disabled={!picked.length} onclick={savePicked}
+      <button class="btn btn-primary" disabled={!picked.length} onclick={() => savePicked()}
         ><Icon name="bookmark" size={15} /> Add {picked.length || ''} to report</button
       >
       <button class="btn btn-ghost" onclick={stopSelecting}>Done</button>
@@ -1353,25 +1364,8 @@
     background: var(--accent-soft);
     color: var(--accent);
   }
-  .selbar .hint {
-    color: var(--muted);
-  }
-  .selbar .err {
-    color: var(--err);
-  }
   .busybar {
-    width: 180px;
-    height: 6px;
     margin: 0 10px;
-    border-radius: 3px;
-    background: var(--panel-2);
-    overflow: hidden;
-  }
-  .busybar > span {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-    transition: width 0.2s;
   }
   .busynote {
     font-variant-numeric: tabular-nums;
@@ -1381,10 +1375,6 @@
      Metric names add the global `.tail`, so they lose their start instead of their end. */
   .trunc {
     display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .keep {
     flex: none;
@@ -1476,14 +1466,6 @@
   }
   .alert .mono {
     font-weight: 600;
-  }
-  .empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--muted);
-  }
-  .faint {
-    color: var(--faint);
   }
   .errc {
     color: var(--err);

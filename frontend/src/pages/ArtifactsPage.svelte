@@ -696,10 +696,6 @@ run.use_artifact("dataset:latest")</pre>
   /* Long names shrink with an ellipsis (full text in the title attribute); values never do. */
   .trunc {
     display: block;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .keep {
     flex: none;
@@ -753,9 +749,6 @@ run.use_artifact("dataset:latest")</pre>
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .faint {
-    color: var(--faint);
   }
   .main {
     display: flex;

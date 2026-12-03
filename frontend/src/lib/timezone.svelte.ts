@@ -4,20 +4,12 @@
 // The default, "browser" ("Local time"), is the viewer's own zone, as before. "machine"
 // shows each run on the clock of the machine that recorded it (the UTC offset saved
 // with each session). Anything else is one zone for everything (see `parseZone`).
+import { prefs } from './prefs';
 import { browserZone, machineOffsetAt, machineZones, makeZone, parseZone, type SessionZone, type ZoneKit } from './tz';
 
 const KEY = 'timeZone';
 export const MACHINE = 'machine';
 export const LOCAL = 'browser';
-
-function load(): string {
-  try {
-    const raw = localStorage.getItem(KEY);
-    return raw === null ? LOCAL : (JSON.parse(raw) as string);
-  } catch {
-    return LOCAL;
-  }
-}
 
 /** What a run brief or run.json tells about the machine(s) it ran on. */
 export interface RunZoneInfo {
@@ -37,7 +29,7 @@ export interface SharedZone {
 
 class TimeZoneState {
   /** `browser` (default), `machine`, `UTC`, a fixed offset such as `UTC-03:00`, or an IANA zone. */
-  pref = $state(load());
+  pref = $state(prefs.get(KEY, LOCAL));
   machine = $derived(this.pref === MACHINE);
   /** The zone picked for everything; the browser's own zone in machine mode. */
   kit: ZoneKit = $derived(makeZone(parseZone(this.machine ? 'browser' : this.pref)));
@@ -50,11 +42,7 @@ class TimeZoneState {
 
   set(pref: string) {
     this.pref = pref || LOCAL;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(this.pref));
-    } catch {
-      /* private mode: the choice just doesn't persist */
-    }
+    prefs.set(KEY, this.pref);
   }
 
   /** Whether the picked zone writes times differently from the browser's clock at `t`. */

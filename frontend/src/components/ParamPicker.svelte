@@ -134,7 +134,7 @@
             class="mono"
             bind:this={search}
             bind:value={query}
-            placeholder="Filter  (/regex/, !exclude)"
+            placeholder="Filter parameters (/regex/, !exclude)"
             aria-label="Filter parameters"
             aria-invalid={!!finder.error}
             title={finder.error ?? undefined}
@@ -401,9 +401,6 @@
     display: flex;
     align-items: center;
     gap: 6px;
-  }
-  .grow {
-    flex: 1;
   }
   .hide {
     display: flex;

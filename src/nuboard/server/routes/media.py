@@ -25,6 +25,7 @@ from ..common import (
     json_body,
     media_entry,
     query_int,
+    run_keys,
     with_notes,
 )
 from ..context import Context
@@ -200,9 +201,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
         highest = request.query_params.get("mode") == "max"
         out: dict[str, dict[str, float]] = {}
 
-        for key in filter(
-            None, request.query_params.get("runs", "").split(",")
-        ):
+        for key in run_keys(request):
             reader = store.fresh_reader(key)
 
             if reader is None:

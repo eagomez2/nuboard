@@ -14,6 +14,7 @@
   import { bestIndex, better, edge2d, niceTicks, padded, rankByPlace, rankOf, rowId, type Dir } from '../lib/selection';
   import { svgToPng } from '../lib/snapshot';
   import { app } from '../lib/state.svelte';
+  import { nearestIndex } from '../lib/steps';
 
   // The Shortlist page: which run at which step to take forward, when runs win on different scalars.
   // A row is a run at a step where every chosen scalar was logged; the shortlist holds the rows no
@@ -203,9 +204,17 @@
   // checkpoints that go with a row, and the nearest ones of its run when none does
   const checkpointsAt = (r: StepRows): StepCheckpoint[] => runOf(r).checkpoints.filter((c) => c.row === r.step);
   function nearest(r: StepRows): StepCheckpoint | null {
-    const list = runOf(r).checkpoints.filter((c) => c.step !== null);
-    if (!list.length) return null;
-    return list.reduce((a, b) => (Math.abs(b.step! - r.step) < Math.abs(a.step! - r.step) ? b : a));
+    const list = runOf(r)
+      .checkpoints.filter((c) => c.step !== null)
+      .sort((a, b) => a.step! - b.step!);
+    return (
+      list[
+        nearestIndex(
+          list.map((c) => c.step!),
+          r.step,
+        )
+      ] ?? null
+    );
   }
   const ckptLabel = (c: StepCheckpoint) => `${c.artifact} v${c.version ?? '?'}`;
   // a checkpoint as a choice for a pick at `step`: its own step when another, and whether it was guessed
@@ -464,16 +473,12 @@
   // the width of the label column: dragged on its edge, kept per viewer; names shorten to fit it
   const LABEL_KEY = 'nuboard-compare-label-width';
   const LABEL_W = 230;
-  let labelW = $state(Number(globalThis.localStorage?.getItem(LABEL_KEY)) || LABEL_W);
+  let labelW = $state(Number(prefs.get(LABEL_KEY, LABEL_W)) || LABEL_W);
   const labelChars = $derived(Math.max(12, Math.floor((labelW - 48) / 7.6)));
   const fitW = $derived(Math.min(900, Math.max(LABEL_W, 60 + 7.6 * Math.max(0, ...metrics.map((m) => m.length)))));
   function setLabelW(w: number) {
     labelW = Math.round(Math.min(900, Math.max(160, w)));
-    try {
-      localStorage.setItem(LABEL_KEY, String(labelW));
-    } catch {
-      /* private mode: the width lasts for this page only */
-    }
+    prefs.set(LABEL_KEY, labelW);
   }
   function dragLabel(e: PointerEvent) {
     const el = e.currentTarget as HTMLElement;
@@ -565,7 +570,7 @@
       });
       await loadPicks();
     } catch (e) {
-      await notice('The pick was not saved', (e as Error).message);
+      await notice('Not saved', (e as Error).message);
     }
   }
   // Edit a pick's note and artifact; the scalars and directions it was picked with are kept
@@ -599,13 +604,15 @@
   // ---- picks chosen to open together (Picks tab) ----
   const pickId = (p: SavedPick) => `${p.project}|${p.id}`;
   let pickSel = $state<string[]>([]);
-  const chosenPicks = $derived(shownPicks.filter((p) => pickSel.includes(pickId(p))));
+  const pickSet = $derived(new Set(pickSel));
+  const chosenPicks = $derived(shownPicks.filter((p) => pickSet.has(pickId(p))));
   const openable = $derived(chosenPicks.filter((p) => p.key));
   function togglePick(p: SavedPick) {
     const id = pickId(p);
     pickSel = pickSel.includes(id) ? pickSel.filter((x) => x !== id) : [...pickSel, id];
   }
-  const allPicked = $derived(shownPicks.length > 0 && shownPicks.every((p) => pickSel.includes(pickId(p))));
+  const allPicked = $derived(shownPicks.length > 0 && shownPicks.every((p) => pickSet.has(pickId(p))));
+  const somePicked = $derived(!allPicked && shownPicks.some((p) => pickSet.has(pickId(p))));
   // The scalars the chosen picks share, in the order of the first, with their directions: every
   // pick logged them at its step, so none is left out of Compare. With none shared, all of them.
   // At most as many as the Shortlist scores at once.
@@ -661,7 +668,7 @@
 <svelte:window bind:innerHeight />
 
 <div class="toolbar">
-  <div class="seg" aria-label="Shortlist page view">
+  <div class="seg" role="group" aria-label="Shortlist page view">
     <button aria-pressed={tab === 'shortlist'} onclick={() => router.set({ pane: null })}
       >Candidates{#if data}<span class="count">{data.front_count}</span>{/if}</button
     >
@@ -688,6 +695,7 @@
                 type="checkbox"
                 aria-label="Choose every pick"
                 checked={allPicked}
+                indeterminate={somePicked}
                 onchange={() => (pickSel = allPicked ? [] : shownPicks.map(pickId))}
               /></th
             ><th class="l">Run</th><th>Step</th><th class="l">Scalars when picked</th><th class="l">Why</th><th
@@ -697,12 +705,12 @@
         >
         <tbody>
           {#each [...shownPicks].reverse() as p (p.project + p.id)}
-            <tr class:chosen={pickSel.includes(pickId(p))}>
+            <tr class:chosen={pickSet.has(pickId(p))}>
               <td class="ck"
                 ><input
                   type="checkbox"
                   aria-label="Choose the pick of {p.run_name || p.run} at step {p.step}"
-                  checked={pickSel.includes(pickId(p))}
+                  checked={pickSet.has(pickId(p))}
                   onchange={() => togglePick(p)}
                 /></td
               >
@@ -817,7 +825,7 @@
       <ScalarPicker
         metrics={allMetrics.filter((m) => !metrics.includes(m))}
         value=""
-        label={metrics.length ? 'Add a scalar' : 'Choose a scalar'}
+        label="Add a scalar"
         onpick={addMetric}
         onpickall={addMetrics}
       />
@@ -1451,20 +1459,8 @@
   .hint {
     font-size: 13px;
   }
-  .faint {
-    color: var(--faint);
-  }
   .small {
     font-size: 12.5px;
-  }
-  .grow {
-    flex: 1;
-  }
-  .trunc {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .label .sub,
   .sub {
