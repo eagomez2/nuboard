@@ -327,22 +327,20 @@ def test_steps_keep_chosen_rows_and_each_scalars_best(client, monkeypatch):
     assert {("worse", 1000), ("worse", 2000)} <= others
 
 
-def test_a_checkpoint_saved_before_its_evaluation_goes_with_its_step(
+def test_a_checkpoint_without_a_step_is_guessed_on_the_chosen_scalars(
     tmp_path,
 ):
     (tmp_path / "ckpt.bin").write_bytes(b"x")
 
-    with nb.init("vit", run_name="save-then-eval", capture_env=False) as run:
-        for s in (1000, 2000):
-            run.add_scalar("train/loss", 2 - s / 3000, step=s)
-
-            if s == 2000:
-                time.sleep(0.01)
-                # no step given: guessed from when it was made
-                run.add_artifact("model", tmp_path / "ckpt.bin")
-                time.sleep(0.01)
-
-            run.add_scalar("val/acc", s / 3000, step=s)
+    with nb.init("vit", run_name="epochs", capture_env=False) as run:
+        for epoch in (1, 2):
+            # batches on one axis, epochs on another
+            run.add_scalar("train/loss", 1 / epoch, step=epoch * 1000)
+            run.add_scalar("val/acc", epoch / 3, step=epoch)
+            time.sleep(0.01)
+            # no step given: guessed from when it was made
+            run.add_artifact("model", tmp_path / "ckpt.bin")
+            time.sleep(0.01)
 
     app = create_app(tmp_path / "exp", cache_dir=tmp_path / "cache")
 
@@ -352,9 +350,11 @@ def test_a_checkpoint_saved_before_its_evaluation_goes_with_its_step(
             "/api/steps", params={"runs": key, "m": "val/acc", "d": "max"}
         ).json()
 
-    (ckpt,) = got["runs"][0]["checkpoints"]
-    # val/acc alone would say step 1000; train/loss was logged at 2000
-    assert (ckpt["step"], ckpt["exact"], ckpt["row"]) == (2000, False, 2000)
+    # on the epoch axis of val/acc, never train/loss's batch steps
+    assert [
+        (c["version"], c["step"], c["exact"], c["row"])
+        for c in got["runs"][0]["checkpoints"]
+    ] == [(1, 1, False, 1), (2, 2, False, 2)]
 
 
 def test_pareto_mask_matches_a_brute_force_front():
@@ -384,3 +384,28 @@ def test_a_bad_json_body_is_a_400_not_a_crash(client):
 
     assert (bad.status_code, listed.status_code) == (400, 400)
     assert plain.status_code == 415
+
+
+def test_a_picks_checkpoint_keeps_its_project(tmp_path):
+    saved = save_pick(
+        tmp_path,
+        {
+            "run": "r",
+            "step": 3,
+            "checkpoint": {
+                "artifact": "model",
+                "version": 2,
+                "project": "zoo",
+            },
+        },
+    )
+    plain = save_pick(
+        tmp_path, {"run": "r", "step": 4, "checkpoint": {"artifact": "m"}}
+    )
+
+    assert saved["checkpoint"] == {
+        "artifact": "model",
+        "version": 2,
+        "project": "zoo",
+    }
+    assert plain["checkpoint"] == {"artifact": "m", "version": None}

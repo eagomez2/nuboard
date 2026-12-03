@@ -500,7 +500,8 @@ export interface SavedPick {
   note: string;
   metrics: Record<string, number>;
   directions: Record<string, 'min' | 'max'>;
-  checkpoint: { artifact: string; version: number | null } | null;
+  /** `project`: where the artifact is, when not the pick's own project */
+  checkpoint: { artifact: string; version: number | null; project?: string } | null;
   created: number;
   edited?: number;
 }

@@ -13,7 +13,8 @@ checkpoint that goes with it. The file holds
     {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12",
                 "step": 15000, "note": "...", "metrics": {"val/acc": 0.839},
                 "directions": {"val/acc": "max"},
-                "checkpoint": {"artifact": "model", "version": 5},
+                "checkpoint": {"artifact": "model", "version": 5,
+                               "project": "vit"},
                 "created": 1795079576.8}]}
 
 It sits next to `directions.json`, so it can be committed to git with the
@@ -260,6 +261,10 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
             "artifact": ckpt["artifact"],
             "version": version if isinstance(version, int) else None,
         }
+
+        # an artifact kept in another project says which
+        if isinstance(ckpt.get("project"), str) and ckpt["project"]:
+            checkpoint["project"] = ckpt["project"]
 
     return {
         "run": run.strip(),
