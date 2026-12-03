@@ -131,8 +131,18 @@ export type Extreme = 'min' | 'max';
  * losses, errors or durations, Max for everything else. Only a first guess: a wrong one is a
  * click away, and never hides anything.
  */
+// Words of a scalar's name that say lower is better; a word may also end in one of LOWER_END
+// (`logloss`, `runtime`). Only whole words count, so `answer_acc` or `power` are not a `wer`.
+const LOWER = new Set(['err', 'errors', 'perplexity', 'ppl', 'mse', 'mae', 'rmse', 'wer', 'cer', 'nll', 'regret']);
+const LOWER_END = /(loss|losses|error|time|latency)$/;
+
+/** Min when the name says lower is better (a loss, an error rate, a time), else max: a guess. */
 export function defaultStat(metric: string): Extreme {
-  return /loss|error|err\b|perplexity|ppl|mse|mae|rmse|wer|cer|nll|regret|time|latency/i.test(metric) ? 'min' : 'max';
+  const words = metric
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z0-9]+|(?<=[a-z])(?=[0-9])/);
+  return words.some((w) => LOWER.has(w) || LOWER_END.test(w)) ? 'min' : 'max';
 }
 
 /** The metric to show first: a training loss if there is one. */

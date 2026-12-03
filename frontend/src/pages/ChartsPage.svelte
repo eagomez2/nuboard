@@ -12,7 +12,8 @@
   import Icon from '../components/Icon.svelte';
   import { seriesColor } from '../lib/colors';
   import { chartMetric, fmtAgo, fmtDuration, fmtTimeIn, fmtNum, fmtSeconds, fmtValue } from '../lib/format';
-  import { defaultStat, rememberedStat, rememberStat, type Extreme } from '../lib/stat';
+  import { rememberedStat, rememberStat, type Extreme } from '../lib/stat';
+  import { directionOf } from '../lib/directions.svelte';
   import { reservedPrefixes, sectionOf } from '../lib/prefixes';
   import { EVERYTHING, onLive } from '../lib/live';
   import { prefs, router } from '../lib/router.svelte';
@@ -280,7 +281,9 @@
   // inspector lists values in that order. Timers start on Min (see lib/stat.ts).
   const cardStat = $derived.by((): Extreme => {
     const v = router.get('cstat') || rememberedStat('charts', focus);
-    return v === 'min' || v === 'max' ? v : focusTiming ? 'min' : defaultStat(focus);
+    if (v === 'min' || v === 'max') return v;
+    // the project's direction (or the guess from the name) when none was picked here
+    return focusTiming ? 'min' : (directionOf([...new Set(runs.map((r) => r.project))], focus).direction ?? 'min');
   });
   function setCardStat(v: Extreme) {
     rememberStat('charts', focus, v);

@@ -13,6 +13,7 @@
   import { chartToPng } from '../lib/snapshot';
   import { defaultMetric, fmtNum, fmtValue } from '../lib/format';
   import { rememberStat, statFor, type Extreme } from '../lib/stat';
+  import { directionOf } from '../lib/directions.svelte';
   import {
     HIST_MIME,
     MEDIA_KINDS,
@@ -319,7 +320,15 @@
     metricNames.includes(router.get('mmetric')) ? router.get('mmetric') : defaultMetric(metricNames),
   );
   // the step where the scalar is at its min or max (`mdir`, as in older links; see lib/stat.ts)
-  const bestDir = $derived(statFor('media', bestMetric, router.get('mdir'), false) as Extreme);
+  const bestDir = $derived(
+    statFor(
+      'media',
+      bestMetric,
+      router.get('mdir'),
+      false,
+      directionOf([...new Set(runs.map((r) => r.project))], bestMetric).direction ?? undefined,
+    ) as Extreme,
+  );
   function setBestDir(v: Extreme) {
     rememberStat('media', bestMetric, v);
     router.set({ mdir: v });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chartMetric, tailName } from '../src/lib/format';
+import { chartMetric, defaultStat, tailName } from '../src/lib/format';
 
 describe('tailName', () => {
   it('keeps short names and cuts long ones from the start, at a slash when it can', () => {
@@ -48,5 +48,42 @@ describe('chartMetric', () => {
   });
   it('is empty without scalars', () => {
     expect(chartMetric([])).toBe('');
+  });
+});
+
+describe('defaultStat', () => {
+  it('guesses lower is better from whole words of the name', () => {
+    for (const m of [
+      'loss',
+      'train/loss',
+      'val_loss',
+      'valLoss',
+      'logloss',
+      'eval/LibriNoisy/WordErrorRate',
+      'val/wer',
+      'test/cer',
+      'runtime',
+      'step_time',
+      'latency_ms',
+      'nll',
+      'rmse',
+      'ppl',
+      'err',
+      'val/error',
+    ])
+      expect(defaultStat(m), m).toBe('min');
+  });
+  it('does not match inside other words', () => {
+    for (const m of [
+      'val/answer_acc',
+      'power',
+      'lower_bound',
+      'uncertainty',
+      'val/acc',
+      'si_sdr',
+      'f1',
+      'timestamp_count',
+    ])
+      expect(defaultStat(m), m).toBe('max');
   });
 });
