@@ -656,9 +656,19 @@ export const api = {
     if (!res.ok || body.hide === undefined) throw new Error(body.error ?? `${res.status}`);
     return body.hide;
   },
-  /** Score every step of `runs` where all of `metrics` were logged; `dirs` says which way is better. */
-  async steps(runs: string[], metrics: string[], dirs: ('min' | 'max')[], signal?: AbortSignal): Promise<StepsResult> {
+  /**
+   * Score every step of `runs` where all of `metrics` were logged; `dirs` says which way is better.
+   * `keep` (`key@step` rows) are always sent, even when the sample of other rows leaves them out.
+   */
+  async steps(
+    runs: string[],
+    metrics: string[],
+    dirs: ('min' | 'max')[],
+    signal?: AbortSignal,
+    keep: string[] = [],
+  ): Promise<StepsResult> {
     const q = new URLSearchParams({ runs: runs.join(',') });
+    if (keep.length) q.set('keep', keep.join(','));
     metrics.forEach((m, i) => {
       q.append('m', m);
       q.append('d', dirs[i]);

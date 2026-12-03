@@ -292,3 +292,36 @@ def test_a_checkpoint_from_before_the_first_complete_step_has_no_row(
 
     (ckpt,) = got["runs"][0]["checkpoints"]
     assert (ckpt["step"], ckpt["exact"], ckpt["row"]) == (0, False, None)
+
+
+def test_steps_keep_chosen_rows_and_each_scalars_best(client, monkeypatch):
+    from nuboard.server.routes import select
+
+    monkeypatch.setattr(select, "MAX_FRONT", 1)
+    monkeypatch.setattr(select, "MAX_POINTS", 1)
+    runs = client.get("/api/runs").json()["runs"]
+    keys = ",".join(r["key"] for r in runs)
+    worse = next(r["key"] for r in runs if r["name"] == "worse")
+    got = client.get(
+        "/api/steps",
+        params={
+            "runs": keys,
+            "m": ["val/acc", "val/ece"],
+            "d": ["max", "min"],
+            "keep": f"{worse}@1000,{worse}@2000,{worse}@x",
+        },
+    ).json()
+    names = [r["name"] for r in got["runs"]]
+    front = {
+        (names[i], s)
+        for i, s in zip(got["front"]["run"], got["front"]["step"])
+    }
+    others = {
+        (names[i], s)
+        for i, s in zip(got["others"]["run"], got["others"]["step"])
+    }
+
+    # cut to one row, but the best of each scalar is still sent
+    assert front == {("long", 3000), ("short", 1000)}
+    # the sample holds one row, but chosen rows are always sent
+    assert {("worse", 1000), ("worse", 2000)} <= others
