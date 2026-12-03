@@ -103,27 +103,29 @@ export function hasFilterSyntax(text: string): boolean {
 }
 
 /**
- * The Charts and Media filters once read their text as a regular expression; they now read it as
- * every other filter does. Text from an old link or saved view that only made sense as a regex
- * (`^eval/`, `loss|acc`) becomes that regex in slashes, so it still matches the same keys; a `.`
- * alone is now plain text, as it is in a name. Text already in the new syntax is kept.
+ * The Charts and Media filters once read their text as a regular expression (URL keys `cfind` and
+ * `mfind`); they now read it as every other filter does (`cfilter`, `mfilter`). The old text of a
+ * link or saved view becomes the new syntax: each term that uses a regex character is wrapped in
+ * slashes, so it matches the same keys as before. Only old keys are converted, so text typed in
+ * the new syntax is never reinterpreted.
  */
 export function fromRegexText(text: string): string {
   const trimmed = text.trim();
   const whole = trimmed.replace(/^!/, '');
-  if (!trimmed || (whole.length > 1 && whole.startsWith('/') && whole.endsWith('/'))) return text;
-  const terms = trimmed.split(/\s+/).map((t) => {
-    const exclude = t.startsWith('!') ? '!' : '';
-    const body = t.slice(exclude.length);
-    if (body.length > 1 && body.startsWith('/') && body.endsWith('/')) return t;
-    if (!/[\^$*+?()[\]{}|\\]/.test(body)) return t;
-    try {
-      new RegExp(body);
-    } catch {
-      return t;
-    }
-    return `${exclude}/${body}/`;
-  });
-  const out = terms.join(' ');
-  return out === trimmed ? text : out;
+  if (!trimmed || (whole.length > 1 && whole.startsWith('/') && whole.endsWith('/'))) return trimmed;
+  return trimmed
+    .split(/\s+/)
+    .map((t) => {
+      const exclude = t.startsWith('!') ? '!' : '';
+      const body = t.slice(exclude.length);
+      if (body.length > 1 && body.startsWith('/') && body.endsWith('/')) return t;
+      if (!/[.^$*+?()[\]{}|\\]/.test(body)) return t;
+      try {
+        new RegExp(body);
+      } catch {
+        return t; // the old box matched an invalid regex as plain text
+      }
+      return `${exclude}/${body}/`;
+    })
+    .join(' ');
 }
