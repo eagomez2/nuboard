@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Shortlist Compare: Pick this step under the right column.** With **Order by rank** on, the row of **Pick this step** buttons kept the original order, so a button could pick a different step than the column above it (#111).
+- **Shortlist Picks: edit and remove are always in reach.** A pick with many scalars pushed the **Edit pick** and **Remove pick** buttons out of the card; the scalars now wrap and the table scrolls sideways (#112).
+- **Shortlist Compare keeps the chosen steps.** The browser remembers them for the projects shown, so a link or a new tab brings the last comparison back, and chosen steps the table cannot show are listed with a way to forget them (#113).
+- **Add every matching scalar at once.** The scalar picker under **Better means** offers **Add all N matching** for a typed filter (#114).
+
 ## 0.36.0
 
 Ranking in Shortlist Compare, and room for more steps side by side. No new

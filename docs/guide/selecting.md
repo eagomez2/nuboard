@@ -29,7 +29,7 @@ evaluation usually does.
 
 ## Candidates
 
-Add the scalars that matter under **Better means**, and check the arrow next
+Add the scalars that matter under **Better means** (type a filter in the picker and choose **Add all N matching** to add every match at once), and check the arrow next
 to each: **↑** higher is better, **↓** lower is better. The arrow comes from
 the project's saved directions (see
 [Which way is better](viewer.md#which-way-is-better)); a dashed arrow is a guess
@@ -101,11 +101,13 @@ on it), and double-click the edge to fit the longest name; the width is
 remembered by the browser. Below the summary are the config keys that
 differ and the artifacts the run logged at that step.
 
+The chosen steps are kept in the URL, so they survive switching tabs and pages and a reload, and the browser also remembers them for the projects shown: opening the Shortlist again from a link or a new tab brings the last comparison back. A chosen step the table cannot show (its run is filtered out, or it does not log a scalar you added) is listed above the table, and comes back when that changes; **Forget them** drops such steps.
+
 **Pick this step** asks why, and which artifact (such as a checkpoint) goes
 with it. The pick is
 saved in the project's `picks.json`, with the scalars' values and directions
 at the time, so it can be committed to git and read later. **Picks** lists
-them; each pick can be opened in Charts, edited or removed.
+them; each pick can be opened in Charts (chart icon), edited (pencil) or removed (trash can) with the buttons at the end of its row. To unpick a step, remove its pick there.
 
 ## Artifacts at a step
 
