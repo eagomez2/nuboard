@@ -468,14 +468,6 @@
   // direction, else the guess from the name)
   const bestFirstDesc = (m: string, own: string | null = router.get('dir') || null) =>
     (directionOf(listedProjects, m, true, own).direction ?? defaultStat(m)) !== 'min';
-  // flipping the scalar's arrow keeps a table sorted by Result best first
-  let shownDir: string | null | undefined;
-  $effect(() => {
-    const d = direction.direction ?? defaultStat(metric);
-    if (shownDir !== undefined && d !== shownDir && router.get('sort') === 'result')
-      router.set({ desc: d !== 'min' ? '1' : null });
-    shownDir = d;
-  });
   function sortBy(col: string) {
     const same = router.get('sort') === col;
     router.set({
@@ -554,6 +546,10 @@
           ...(router.get('sort') === 'result' ? { desc: bestFirstDesc(m, null) ? '1' : null } : {}),
         })}
       onstat={setResult}
+      ondir={(next) => {
+        // flipping the arrow keeps a table sorted by Result best first
+        if (router.get('sort') === 'result') router.set({ desc: next !== 'min' ? '1' : null });
+      }}
     />
     <label class="toggle">
       <button
