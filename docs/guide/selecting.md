@@ -77,6 +77,11 @@ scalar's own units ("+0.013" for a WER, "−0.45" for an SI-SDR in dB).
 Hovering the place shows the step's rank among all the candidates instead
 (such as "#2 of 15").
 
+![Compare with five steps ordered by rank](../assets/select-compare-light.png){ .nb-shot }
+
+In the demo, add `val/top5` and `val/loss` as well, tick a few candidates and
+click **Compare side by side** to see the table above.
+
 **Summary** ranks the steps compared. On each scalar they are placed 1st,
 2nd, and so on, following its arrow, and each step's places are averaged:
 the lowest average is **#1**, and steps with the same average share a place.
