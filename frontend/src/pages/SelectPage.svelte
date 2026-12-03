@@ -601,17 +601,18 @@
     pickSel = pickSel.includes(id) ? pickSel.filter((x) => x !== id) : [...pickSel, id];
   }
   const allPicked = $derived(shownPicks.length > 0 && shownPicks.every((p) => pickSel.includes(pickId(p))));
-  // the scalars of the chosen picks, in the order they were first chosen, with their directions
+  // The scalars the chosen picks share, in the order of the first, with their directions: every
+  // pick logged them at its step, so none is left out of Compare. With none shared, all of them.
+  // At most as many as the Shortlist scores at once.
+  const MAX_SCALARS = 12;
   function pickScalars(list: SavedPick[]): [string[], Dir[]] {
-    const ms: string[] = [];
-    const ds: Dir[] = [];
-    for (const p of list)
-      for (const m of Object.keys(p.metrics))
-        if (!ms.includes(m)) {
-          ms.push(m);
-          ds.push((p.directions[m] as Dir) ?? 'max');
-        }
-    return [ms, ds];
+    const all: string[] = [];
+    for (const p of list) for (const m of Object.keys(p.metrics)) if (!all.includes(m)) all.push(m);
+    const shared = all.filter((m) => list.every((p) => m in p.metrics));
+    const ms = (shared.length ? shared : all).slice(0, MAX_SCALARS);
+    const dirOf = (m: string) =>
+      (list.find((p) => p.directions[m])?.directions[m] as Dir | undefined) ?? defaultStat(m);
+    return [ms, ms.map(dirOf)];
   }
   function comparePicks() {
     const [ms, ds] = pickScalars(openable);
@@ -1131,7 +1132,10 @@
               >
             {/if}
             {#if data.front_count > front.length}
-              <p class="faint small pad">The first {front.length} by {metrics[0]} are listed.</p>
+              <p class="faint small pad">
+                {front.length.toLocaleString()} are listed: the best by {metrics[0]}, with the best of every scalar and
+                the chosen steps.
+              </p>
             {/if}
           {/if}
           {#if data.unranked.length}

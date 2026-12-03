@@ -326,6 +326,41 @@ def test_steps_keep_chosen_rows_and_each_scalars_best(client, monkeypatch):
     # the sample holds one row, but chosen rows are always sent
     assert {("worse", 1000), ("worse", 2000)} <= others
 
+    # a chosen row on the front, past the cut, is sent too
+    monkeypatch.setattr(select, "MAX_FRONT", 100)
+    full = client.get(
+        "/api/steps",
+        params={
+            "runs": keys,
+            "m": ["val/acc", "val/ece"],
+            "d": ["max", "min"],
+        },
+    ).json()
+    key_of = [r["key"] for r in full["runs"]]
+    name_of = [r["name"] for r in full["runs"]]
+    rest = [
+        (key_of[i], name_of[i], s)
+        for i, s in zip(full["front"]["run"], full["front"]["step"])
+        if (name_of[i], s) not in front
+    ]
+    assert rest
+    key, name, step = rest[0]
+    monkeypatch.setattr(select, "MAX_FRONT", 1)
+    got = client.get(
+        "/api/steps",
+        params={
+            "runs": keys,
+            "m": ["val/acc", "val/ece"],
+            "d": ["max", "min"],
+            "keep": f"{key}@{step}",
+        },
+    ).json()
+    names = [r["name"] for r in got["runs"]]
+    assert (name, step) in {
+        (names[i], s)
+        for i, s in zip(got["front"]["run"], got["front"]["step"])
+    }
+
 
 def test_a_checkpoint_without_a_step_is_guessed_on_the_chosen_scalars(
     tmp_path,
