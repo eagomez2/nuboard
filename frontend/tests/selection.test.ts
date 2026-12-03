@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestIndex, edge2d, niceTicks, padded, parseRowId, rankOf, rowId } from '../src/lib/selection';
+import { bestIndex, edge2d, niceTicks, padded, parseRowId, rankByPlace, rankOf, rowId } from '../src/lib/selection';
 
 describe('select page helpers', () => {
   it('round-trips a row id, even when the run key has an @', () => {
@@ -53,5 +53,55 @@ describe('select page helpers', () => {
       [0.9, 0.05],
       [0.95, 0.06],
     ]);
+  });
+
+  it('ranks rows by their average place, whatever the units and directions', () => {
+    // a WER (lower is better) and an SI-SDR in dB (higher is better)
+    const rows = [
+      [0.2, 12.0],
+      [0.19, 12.3],
+      [0.21, 11.0],
+    ];
+    const r = rankByPlace(rows, ['min', 'max']);
+    expect(r.places).toEqual([
+      [2, 2],
+      [1, 1],
+      [3, 3],
+    ]);
+    expect(r.score).toEqual([2, 1, 3]);
+    expect(r.rank).toEqual([2, 1, 3]);
+    expect(r.worst).toEqual([
+      { k: 0, place: 2 },
+      { k: 0, place: 1 },
+      { k: 0, place: 3 },
+    ]);
+  });
+
+  it('only the order counts: rescaling a scalar changes nothing', () => {
+    const rows = [
+      [0.2, 12.0],
+      [0.19, 12.3],
+      [0.25, 15.0],
+    ];
+    const scaled = rows.map(([w, d]) => [w * 100, d * 1000]);
+    expect(rankByPlace(scaled, ['min', 'max']).rank).toEqual(rankByPlace(rows, ['min', 'max']).rank);
+  });
+
+  it('shares places on equal values and equal averages', () => {
+    const r = rankByPlace(
+      [
+        [1, 5],
+        [2, 4],
+        [1, 6],
+      ],
+      ['min', 'min'],
+    );
+    expect(r.places).toEqual([
+      [1, 2],
+      [3, 1],
+      [1, 3],
+    ]);
+    // 1.5, 2, 2: the last two share second place
+    expect(r.rank).toEqual([1, 2, 2]);
   });
 });

@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Shortlist Compare ranks the steps compared.** Each step is placed on
+  every scalar (1st, 2nd, ...) by its arrow, and the places are averaged
+  into a rank shown on each column and in **Summary**, with each step's
+  **Worst place**. Only the order counts, so a WER and a dB score weigh the
+  same. Each value shows its place and its difference from the best in the
+  scalar's own units; the rank among all candidates moved to its tooltip.
+  **Order by rank** sorts the columns (kept in the URL as `corder=rank`).
+- **Compare holds up to 12 steps** (was 6): the table scrolls sideways with
+  the scalar names kept in view, and the names column can be widened by
+  dragging its edge, or fitted to the longest name with a double-click.
+
 ## 0.35.0
 
 Saved queries you can manage in one place, the Python code brought to PEP 8
