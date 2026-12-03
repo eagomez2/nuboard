@@ -325,3 +325,33 @@ def test_steps_keep_chosen_rows_and_each_scalars_best(client, monkeypatch):
     assert front == {("long", 3000), ("short", 1000)}
     # the sample holds one row, but chosen rows are always sent
     assert {("worse", 1000), ("worse", 2000)} <= others
+
+
+def test_a_checkpoint_saved_before_its_evaluation_goes_with_its_step(
+    tmp_path,
+):
+    (tmp_path / "ckpt.bin").write_bytes(b"x")
+
+    with nb.init("vit", run_name="save-then-eval", capture_env=False) as run:
+        for s in (1000, 2000):
+            run.add_scalar("train/loss", 2 - s / 3000, step=s)
+
+            if s == 2000:
+                time.sleep(0.01)
+                # no step given: guessed from when it was made
+                run.add_artifact("model", tmp_path / "ckpt.bin")
+                time.sleep(0.01)
+
+            run.add_scalar("val/acc", s / 3000, step=s)
+
+    app = create_app(tmp_path / "exp", cache_dir=tmp_path / "cache")
+
+    with TestClient(app) as c:
+        key = c.get("/api/runs").json()["runs"][0]["key"]
+        got = c.get(
+            "/api/steps", params={"runs": key, "m": "val/acc", "d": "max"}
+        ).json()
+
+    (ckpt,) = got["runs"][0]["checkpoints"]
+    # val/acc alone would say step 1000; train/loss was logged at 2000
+    assert (ckpt["step"], ckpt["exact"], ckpt["row"]) == (2000, False, 2000)

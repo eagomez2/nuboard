@@ -50,12 +50,32 @@ def routes(ctx: Context) -> list[BaseRoute]:
     project_dir = ctx.project_dir
     root = catalog.root.resolve()
 
-    def checkpoints(
-        record: dict[str, Any], steps: np.ndarray, times: np.ndarray
-    ) -> list[dict]:
-        """Return the artifact versions a run made, each with its step."""
+    def checkpoints(record: dict[str, Any], reader: Any) -> list[dict]:
+        """Return the artifact versions a run made, each with its step.
+
+        A version that does not say its step gets the last step the run
+        logged, on any scalar, before it was made.
+        """
         home = project_dir(record["project"])
         out = []
+        stamps: tuple[np.ndarray, np.ndarray] | None = None
+
+        def logged() -> tuple[np.ndarray, np.ndarray]:
+            """Every step the run logged, with when, sorted by time."""
+            nonlocal stamps
+
+            if stamps is None:
+                parts = list(reader.all_scalars(copy=False).values())
+
+                if parts:
+                    s_all = np.concatenate([s for s, _, _ in parts])
+                    t_all = np.concatenate([t for _, t, _ in parts])
+                    order = np.argsort(t_all, kind="stable")
+                    stamps = (s_all[order], t_all[order])
+                else:
+                    stamps = (np.empty(0, np.int64), np.empty(0))
+
+            return stamps
 
         for o in record.get("outputs") or []:
             if not isinstance(o, dict) or not isinstance(
@@ -87,7 +107,13 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 / "manifest.json",
                 {},
             )
-            step, exact = checkpoint_step(manifest or {}, steps, times)
+            step, exact = checkpoint_step(
+                manifest or {}, np.empty(0, np.int64), np.empty(0)
+            )
+
+            if step is None:
+                step, exact = checkpoint_step(manifest or {}, *logged())
+
             out.append(
                 {
                     "artifact": o["artifact"],
@@ -123,14 +149,12 @@ def routes(ctx: Context) -> list[BaseRoute]:
                 continue
 
             series: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-            stamps: list[tuple[np.ndarray, np.ndarray]] = []
 
             for m in metrics:
-                s, t, v = reader.scalars(m, 0, copy=False)
+                s, _, v = reader.scalars(m, 0, copy=False)
 
                 if len(s):
                     series[m] = (s, v)
-                    stamps.append((s, t))
                     coverage[m] += 1
 
             steps, values, _ = complete_steps(series, metrics)
@@ -149,17 +173,7 @@ def routes(ctx: Context) -> list[BaseRoute]:
             if not len(steps):
                 continue
 
-            # when each step was logged, for the checkpoints that do not say
-            # their step
-            if stamps:
-                s_all = np.concatenate([s for s, _ in stamps])
-                t_all = np.concatenate([t for _, t in stamps])
-                order = np.argsort(t_all, kind="stable")
-                s_all, t_all = s_all[order], t_all[order]
-            else:
-                s_all = t_all = np.empty(0)
-
-            ckpts = checkpoints(record, s_all, t_all)
+            ckpts = checkpoints(record, reader)
 
             # the row a checkpoint goes with: its step, else the last one
             # before
