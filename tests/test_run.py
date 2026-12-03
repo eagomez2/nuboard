@@ -1287,3 +1287,38 @@ def test_update_config_merges_into_run_json():
         "late"
         not in json.loads((run.path / "run.json").read_text("utf-8"))["config"]
     )
+
+
+def test_a_run_killed_before_its_summary_is_summarized_over_both_on_resume(
+    tmp_path,
+):
+    code = (
+        "import os, nuboard as nb\n"
+        f"run = nb.init('p', dir={str(tmp_path)!r}, capture_env=False,"
+        " system_metrics=False, heartbeat_interval=60)\n"
+        "for s in range(10):\n"
+        "    run.add_scalar('loss', 0.1 if s == 5 else 1.0 + s, step=s)\n"
+        "run.flush()\n"
+        "print(run.id)\n"
+        "os._exit(1)\n"  # killed: run.json never gets the summary
+    )
+    run_id = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    ).stdout.strip()
+    again = nb.init(
+        "p",
+        dir=tmp_path,
+        run_id=run_id,
+        resume="must",
+        capture_env=False,
+        system_metrics=False,
+    )
+
+    for s in range(8, 13):
+        again.add_scalar("loss", 2.0, step=s)
+
+    again.finish()
+    loss = json.loads((again.path / "run.json").read_text("utf-8"))["summary"][
+        "loss"
+    ]
+    assert (loss["min"], loss["count"]) == (0.1, 13)

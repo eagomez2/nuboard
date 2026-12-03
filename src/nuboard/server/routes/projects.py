@@ -247,9 +247,6 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         body = await json_body(request)
 
-        if not isinstance(body, dict):
-            return JSON({"error": "expected a JSON object"}, status_code=400)
-
         pdir = project_dir(str(body.get("project") or ""))
 
         if pdir is None:
@@ -412,7 +409,6 @@ def routes(ctx: Context) -> list[BaseRoute]:
 
         body = await json_body(request)
         items = read_queries()
-        body = body if isinstance(body, dict) else {}
         add = body.get("add")
 
         def checked(entry: object) -> dict[str, str] | str:

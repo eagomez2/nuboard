@@ -6,7 +6,7 @@
   import { api, EditConflict, num, type FieldDef, type FieldValue, type RunBrief } from '../lib/api';
   import { resolveFields } from '../lib/conflicts';
   import { fieldProblem, fieldText, parseFieldValue } from '../lib/fields';
-  import { defaultMetric, fmtAgo, fmtDateTime, fmtDuration, fmtNum, fmtValue } from '../lib/format';
+  import { defaultMetric, defaultStat, fmtAgo, fmtDateTime, fmtDuration, fmtNum, fmtValue } from '../lib/format';
   import { rememberStat, statFor, type Stat } from '../lib/stat';
   import { directionOf } from '../lib/directions.svelte';
   import { pickMatches } from '../lib/runlabel';
@@ -459,6 +459,9 @@
     if (allSelected) app.selected.clear();
     else rows.forEach((r) => app.selected.add(r.key));
   }
+  // the Result column sorts best first: highest first unless lower is better (by the projects'
+  // direction, else the guess from the name)
+  const bestFirstDesc = (m: string) => (directionOf(listedProjects, m, true).direction ?? defaultStat(m)) !== 'min';
   function sortBy(col: string) {
     const same = router.get('sort') === col;
     router.set({
@@ -467,7 +470,7 @@
         ? router.get('desc')
           ? null
           : '1'
-        : col === 'started' || (col === 'result' && direction.direction !== 'min')
+        : col === 'started' || (col === 'result' && bestFirstDesc(metric))
           ? '1'
           : null,
     });
@@ -525,7 +528,14 @@
       {metric}
       stat={resultMode}
       projects={listedProjects}
-      onmetric={(m) => router.set({ metric: m, res: null, dir: null })}
+      onmetric={(m) =>
+        router.set({
+          metric: m,
+          res: null,
+          dir: null,
+          // a table sorted by Result stays sorted best first for the new scalar
+          ...(router.get('sort') === 'result' ? { desc: bestFirstDesc(m) ? '1' : null } : {}),
+        })}
       onstat={setResult}
     />
     <label class="toggle">

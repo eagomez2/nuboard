@@ -13,8 +13,7 @@ checkpoint that goes with it. The file holds
     {"picks": [{"id": "3f2a9c1e", "run": "20261119-0840_base_ab12",
                 "step": 15000, "note": "...", "metrics": {"val/acc": 0.839},
                 "directions": {"val/acc": "max"},
-                "checkpoint": {"artifact": "model", "version": 5,
-                               "project": "vit"},
+                "checkpoint": {"artifact": "model", "version": 5},
                 "created": 1795079576.8}]}
 
 It sits next to `directions.json`, so it can be committed to git with the
@@ -26,7 +25,7 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Mapping, Sequence
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import numpy as np
@@ -262,9 +261,13 @@ def _clean(pick: Mapping[str, Any]) -> dict[str, Any]:
             "version": version if isinstance(version, int) else None,
         }
 
-        # an artifact kept in another project says which
-        if isinstance(ckpt.get("project"), str) and ckpt["project"]:
-            checkpoint["project"] = ckpt["project"]
+        # an artifact kept in another project says where that project is,
+        # relative to this one (as a run's outputs do), so the file does not
+        # depend on the folder the viewer was opened on
+        path = ckpt.get("project_path")
+
+        if isinstance(path, str) and path.strip() and path != ".":
+            checkpoint["project_path"] = PurePosixPath(path).as_posix()
 
     return {
         "run": run.strip(),

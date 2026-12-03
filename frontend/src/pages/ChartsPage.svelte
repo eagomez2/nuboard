@@ -312,7 +312,9 @@
     return typeof sum.last === 'number' && Number.isFinite(sum.last) ? sum.last : null;
   }
   const best = $derived.by(() => {
+    // runs switched off in the legend are left out, as on the chart
     const scored = (focusData?.series ?? []).flatMap((s) => {
+      if (hidden.has(s.label)) return [];
       const last = lastOf(s);
       return last === null ? [] : [{ ...s, last }];
     });
