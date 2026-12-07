@@ -47,16 +47,43 @@
   let el = $state<HTMLElement>();
   let input = $state<HTMLInputElement>();
 
-  // on open: keep the list inside the window (it opens to the left when there is no room on the
-  // right, as for a picker at the right end of a toolbar), focus the search box and bring the
-  // picked scalar into view
+  // on open: place the list in the window, not inside the box that holds the button, so a
+  // scrolling side panel (as Hypotheses') cannot clip it. It sits below the button, left edges
+  // lined up; with no room on the right it lines up right edges (as for a picker at the right end
+  // of a toolbar), and it opens upward when there is more room above. Then focus the search box and
+  // bring the picked scalar into view.
   let pop = $state<HTMLElement>();
-  let toLeft = $state(false);
+  let place = $state('');
+  function position() {
+    if (!el || !pop) return;
+    const r = el.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const vh = window.innerHeight;
+    const w = Math.min(360, vw - 16);
+    let left = r.left + w > vw - 8 ? r.right - w : r.left;
+    left = Math.max(8, Math.min(left, vw - w - 8));
+    const below = vh - r.bottom - 12;
+    const above = r.top - 12;
+    const up = below < Math.min(pop.scrollHeight, 360) && above > below;
+    const y = up ? `bottom: ${vh - r.top + 4}px` : `top: ${r.bottom + 4}px`;
+    place = `${y}; left: ${left}px; width: ${w}px; max-height: ${Math.max(160, up ? above : below)}px`;
+  }
   $effect(() => {
     if (!open || !el || !pop) return;
-    toLeft = el.getBoundingClientRect().left + pop.offsetWidth > document.documentElement.clientWidth - 8;
+    position();
     input?.focus({ preventScroll: true });
-    requestAnimationFrame(() => el?.querySelector('.opt.on')?.scrollIntoView({ block: 'center' }));
+    requestAnimationFrame(() => el?.querySelector('.opt.on')?.scrollIntoView({ block: 'nearest' }));
+    // follow the button when the page or the panel scrolls, or the window resizes; a scroll inside
+    // the list itself moves nothing
+    const follow = (e: Event) => {
+      if (!(e.target instanceof Node && pop?.contains(e.target))) position();
+    };
+    window.addEventListener('scroll', follow, true);
+    window.addEventListener('resize', follow);
+    return () => {
+      window.removeEventListener('scroll', follow, true);
+      window.removeEventListener('resize', follow);
+    };
   });
 
   // the empty choice (when offered) stays first while nothing is typed
@@ -143,14 +170,18 @@
     >
   {/if}
   {#if open}
-    <div class="card pop" class:left={toLeft} role="dialog" aria-label="Pick a scalar" bind:this={pop}>
+    <div class="card pop" style={place} role="dialog" aria-label="Pick a scalar" bind:this={pop}>
       <input
         class="input sm mono"
         placeholder="Filter {metrics.length} scalars (/regex/, !exclude)"
         aria-label="Filter the scalar list"
         bind:this={input}
         bind:value={find}
-        oninput={() => (index = 0)}
+        oninput={() => {
+          // a new filter starts at its first match, not where the full list was scrolled
+          index = 0;
+          pop?.querySelector('.list')?.scrollTo(0, 0);
+        }}
         {onkeydown}
       />
       <div class="list" role="listbox" aria-label="Scalars">
@@ -213,17 +244,12 @@
     white-space: nowrap;
     min-width: 0;
   }
-  .pop.left {
-    left: auto;
-    right: 0;
-  }
+  /* fixed, placed by position(): an ancestor that scrolls (a side panel) must not clip it */
   .pop {
-    position: absolute;
-    top: calc(100% + 4px);
-    left: 0;
+    position: fixed;
     z-index: 30;
     width: 360px;
-    max-width: calc(100vw - 32px);
+    max-width: calc(100vw - 16px);
     padding: 8px;
     display: flex;
     flex-direction: column;
@@ -232,6 +258,8 @@
   }
   .list {
     max-height: 320px;
+    min-height: 0;
+    flex: 0 1 auto;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
