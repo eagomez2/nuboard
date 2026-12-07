@@ -2815,6 +2815,17 @@ test("a hypothesis card's own number picks Min, Max or Last on a pill", async ({
     .locator('aside')
     .getByRole('button', { name: /^Scalar:/ })
     .click();
+  // the list is wider than the side panel, which scrolls: it must float over it, not be cut by it
+  const pop = page.getByRole('dialog', { name: 'Pick a scalar' });
+  const box = (await pop.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vw);
+  const onTop = await page.evaluate(
+    ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[aria-label="Pick a scalar"]'),
+    [box.x + 4, box.y + box.height / 2],
+  );
+  expect(onTop).toBe(true);
   await page.getByRole('listbox', { name: 'Scalars' }).getByRole('option', { name: 'val/acc', exact: true }).click();
   const stat = page.locator('aside').getByRole('group', { name: 'Statistic' });
   await stat.getByRole('button', { name: 'Last' }).click();
