@@ -635,8 +635,8 @@
   /* its own arrow, as on the other dropdowns (app.css select.input) */
   .seg select {
     appearance: none;
-    padding-right: 26px;
-    background: var(--select-arrow) no-repeat right 8px center / 13px 13px;
+    padding-right: 24px;
+    background: var(--select-arrow) no-repeat right 8px center / 12px 12px;
   }
   .seg button[aria-pressed='true'],
   .seg select.on {
@@ -646,7 +646,7 @@
   }
   .seg select.on {
     background:
-      var(--select-arrow) no-repeat right 8px center / 13px 13px,
+      var(--select-arrow) no-repeat right 8px center / 12px 12px,
       var(--accent-soft);
   }
   .box {
