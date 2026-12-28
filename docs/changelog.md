@@ -2,12 +2,13 @@
 
 ## 0.37.2
 
-Two fixes in the viewer. No new dependencies; run folders and the Python API are unchanged.
+Three fixes in the viewer. No new dependencies; run folders and the Python API are unchanged.
 
 ### Fixed
 
 - **Dropdown arrows sat too close to the right edge.** Every dropdown (Media, Charts, Sweeps, Files, Compare, dialogs and forms) now draws its own arrow, as far from the right edge as the text is from the left, the same in every browser and in both themes.
 - **Shortlist says plainly when too many scalars are chosen.** With more than 12 scalars under **Better means**, Candidates showed `400 send 1 to 12 scalars as m`. It now says how many to remove, such as "Shortlist can rank by at most 12 scalars at once, and 14 are chosen. Remove 2 under Better means to see the candidates."
+- **The scalar picker in the Hypotheses panel was cut off.** Under **Number on this card**, the list was wider than the panel, which hid the start of the search box and of every scalar name. It now opens over the page, below or above the button, and stays inside the window.
 
 ## 0.37.1
 
