@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Dropdown arrows sat too close to the right edge.** Every dropdown (Media, Charts, Sweeps, Files, Compare, dialogs and forms) now draws its own arrow, as far from the right edge as the text is from the left, the same in every browser and in both themes.
+
 ## 0.37.1
 
 Copy chosen runs to another machine with `nuboard export`, open several picks together, and a Shortlist you can trust to offer the right step and checkpoint. No new dependencies (`export` uses `rsync` when it is installed). Run folders and the Python API are unchanged.
