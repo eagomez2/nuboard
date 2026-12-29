@@ -25,6 +25,8 @@
   // `rank` to put the compared columns in the order of their rank, `pane` the tab. Names other pages use (`x`, `sort`, `tab`) are avoided, as the URL is kept across pages.
 
   const MAX_COMPARE = 12;
+  // The most scalars the Shortlist scores at once (the server's limit, MAX_METRICS in routes/select.py)
+  const MAX_SCALARS = 12;
   const SHOWN = 100; // shortlist rows shown before "Show all"
 
   const runs = $derived(app.visibleRuns().filter((r) => r.metric_count > 0));
@@ -112,7 +114,7 @@
   $effect(() => {
     const [keys, ms, ds, keep] = JSON.parse(query) as [string[], string[], Dir[], string[]];
     void app.runs?.version; // again when runs change
-    if (!keys.length || !ms.length) {
+    if (!keys.length || !ms.length || ms.length > MAX_SCALARS) {
       result = null;
       return;
     }
@@ -665,7 +667,6 @@
   // The scalars the chosen picks share, in the order of the first, with their directions: every
   // pick logged them at its step, so none is left out of Compare. With none shared, all of them.
   // At most as many as the Shortlist scores at once.
-  const MAX_SCALARS = 12;
   function pickScalars(list: SavedPick[]): [string[], Dir[]] {
     const all: string[] = [];
     for (const p of list) for (const m of Object.keys(p.metrics)) if (!all.includes(m)) all.push(m);
@@ -940,6 +941,11 @@
             where all of them were logged is scored, and the steps no other step beats on every scalar are the
             candidates. You then compare a few side by side and pick one, with a note saying why.
           </p>
+        </div>
+      {:else if metrics.length > MAX_SCALARS}
+        <div class="card empty err">
+          Shortlist can rank by at most {MAX_SCALARS} scalars at once, and {metrics.length} are chosen. Remove {metrics.length -
+            MAX_SCALARS} under Better means to see the candidates.
         </div>
       {:else if error}
         <div class="card empty err">{error}</div>

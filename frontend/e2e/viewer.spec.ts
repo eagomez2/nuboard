@@ -2815,6 +2815,17 @@ test("a hypothesis card's own number picks Min, Max or Last on a pill", async ({
     .locator('aside')
     .getByRole('button', { name: /^Scalar:/ })
     .click();
+  // the list is wider than the side panel, which scrolls: it must float over it, not be cut by it
+  const pop = page.getByRole('dialog', { name: 'Pick a scalar' });
+  const box = (await pop.boundingBox())!;
+  const vw = page.viewportSize()!.width;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(vw);
+  const onTop = await page.evaluate(
+    ([x, y]) => !!document.elementFromPoint(x, y)?.closest('[aria-label="Pick a scalar"]'),
+    [box.x + 4, box.y + box.height / 2],
+  );
+  expect(onTop).toBe(true);
   await page.getByRole('listbox', { name: 'Scalars' }).getByRole('option', { name: 'val/acc', exact: true }).click();
   const stat = page.locator('aside').getByRole('group', { name: 'Statistic' });
   await stat.getByRole('button', { name: 'Last' }).click();
@@ -3060,6 +3071,25 @@ test('shortlist compare ranks the steps by average place, orders by rank and wid
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await cmp.locator('.rh').first().boundingBox())!.width).toBeGreaterThan(before + 30);
+});
+
+test('shortlist says plainly when more scalars are chosen than it can rank', async ({ page }) => {
+  const asked: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/steps')) asked.push(r.url());
+  });
+  const ms = Array.from({ length: 14 }, (_, i) => encodeURIComponent(`val/s${i}`)).join(',');
+  await page.goto(`/#/select?project=vit-ablations&m=${ms}`);
+  await expect(
+    page.getByText(/at most 12 scalars at once, and 14 are chosen\. Remove 2 under Better means/),
+  ).toBeVisible();
+  await expect(page.getByText(/send 1 to 12/)).toHaveCount(0);
+  expect(asked).toHaveLength(0);
+  // back at the limit, the candidates are scored again
+  await page.getByRole('button', { name: 'Remove val/s13' }).click();
+  await page.getByRole('button', { name: 'Remove val/s12' }).click();
+  await expect(page.getByText(/at most 12 scalars/)).toHaveCount(0);
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
 });
 
 test('shortlist adds every scalar a filter matches, and keeps the chosen steps for the next visit', async ({

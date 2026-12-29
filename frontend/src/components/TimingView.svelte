@@ -632,11 +632,22 @@
     border-radius: 6px;
     cursor: pointer;
   }
+  /* its own arrow, as on the other dropdowns (app.css select.input) */
+  .seg select {
+    appearance: none;
+    padding-right: 24px;
+    background: var(--select-arrow) no-repeat right 8px center / 12px 12px;
+  }
   .seg button[aria-pressed='true'],
   .seg select.on {
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: 500;
+  }
+  .seg select.on {
+    background:
+      var(--select-arrow) no-repeat right 8px center / 12px 12px,
+      var(--accent-soft);
   }
   .box {
     border: 1px solid var(--border);
